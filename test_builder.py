@@ -206,7 +206,7 @@ class App(Temp):
         for n,d in files.items():(self.pack/n).parent.mkdir(parents=True,exist_ok=True);(self.pack/n).write_bytes(d)
         (self.pack/'inputs.json').write_text(json.dumps({n:s.digest(d) for n,d in files.items()}))
         self.lib=self.tmp/'libmain.so';self.lib.write_bytes(b'\x7fELF\x02\x01'+bytes(10)+b'\x03\x00\xb7\x00\x00SDL_main\x00')
-        p=patch.object(ap,'HERE',self.pack);p.start();self.addCleanup(p.stop)
+        p=patch.object(ap,'HERE',self.pack.resolve());p.start();self.addCleanup(p.stop)
     def test_contents_and_alignment(self):
         with patch('sys.stdout',io.StringIO()):ap.package(self.tmp/'w',self.lib);ap.package(self.tmp/'w2',self.lib)
         apk=self.tmp/'w/unsigned.apk';self.assertTrue(ap.aligned(apk));self.assertEqual(apk.read_bytes(),(self.tmp/'w2/unsigned.apk').read_bytes())
