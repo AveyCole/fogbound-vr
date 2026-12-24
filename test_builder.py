@@ -172,6 +172,37 @@ class Install(unittest.TestCase):
     def test_disc_conflict(self):self.check_install(game='different',should_fail=True)
     def test_new_install(self):self.check_install()
     def test_update(self):self.check_install(game=e.SHA)
+    def test_app_from_another_computer(self):
+        def call(args,env=None):
+            t=' '.join(map(str,args))
+            if 'get-state' in t:return 'device'
+            if 'ro.product.model' in t:return 'Quest 2'
+            if 'pidof' in t:return ''
+            if 'sha256sum' in t:return e.SHA+'  x'
+            self.assertIn('install -r',t);raise RuntimeError('adb: failed to install: INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match')
+        with patch.object(e,'call',call),patch.object(e,'sha',lambda p:e.SHA),self.assertRaisesRegex(RuntimeError,'another computer'):e.install('adb','a.apk',Path('d.bin'))
+
+class Mac(unittest.TestCase):
+    """The Mac front end, with stand-ins for its dialogs and the build."""
+    def run_it(self,answers,tools=None,build=None):
+        import mac
+        built=[];left=list(answers)
+        with patch.object(mac,'ask',lambda script:left.pop(0)),patch.object(mac,'subprocess'),patch.object(e,'progress',e.progress),\
+             patch.object(e,'tools',tools or (lambda:None)),patch.object(e,'build',build or (lambda *a:built.append(a))),\
+             patch('sys.stdout',io.StringIO()),patch('sys.stderr',io.StringIO()) as err:
+            return mac.main() or 0,built,err.getvalue()
+    def test_builds_what_was_chosen(self):
+        for button,usb in (('Build APK',False),('Build and install',True)):
+            code,built,_=self.run_it(['/d/My disc.bin','/out here/',button])
+            self.assertEqual((code,built),(0,[(Path('/d/My disc.bin').resolve(),Path('/out here').resolve(),usb)]))
+    def test_cancelling_builds_nothing(self):
+        for answers in ([None],['/d/a.bin',None],['/d/a.bin','/out',None]):self.assertEqual(self.run_it(answers)[:2],(0,[]))
+    def test_missing_tools_are_named_before_any_question(self):
+        def tools():raise RuntimeError('Missing build tool: clang')
+        code,built,err=self.run_it([],tools);self.assertEqual((code,built),(1,[]));self.assertIn('clang',err)
+    def test_a_stopped_build_says_why(self):
+        def build(*a):raise RuntimeError('Native reference mismatch')
+        code,_,err=self.run_it(['/d/a.bin','/out','Build APK'],build=build);self.assertEqual(code,1);self.assertIn('mismatch',err)
 
 class Host(unittest.TestCase):
     """The macOS parts, with a stand-in for the system's Keychain tool."""

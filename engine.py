@@ -51,7 +51,11 @@ def install(adb,apk,disc):
     require(status=='absent' or status.split()[0]==SHA,'Existing disc differs. No application or data has been replaced.')
     require(sha(disc)==SHA,'Input changed since validation.')
     progress(94,'Installing the separate USB package')
-    require('Success' in usb('install','-r',apk),'Android did not confirm installation. APK saved.')
+    try:done=usb('install','-r',apk)
+    except RuntimeError as e:
+        require('UPDATE_INCOMPATIBLE' not in str(e),'The app on this Quest was made with another computer\'s key, so this computer cannot update it. Nothing was changed. Update it from that computer. Uninstalling the app would delete your saves. APK saved.')
+        raise
+    require('Success' in done,'Android did not confirm installation. APK saved.')
     require(shell('pm path '+APP).startswith('package:'),'Package registration failed.')
     if status=='absent':
         progress(96,'Copying and verifying your game disc')

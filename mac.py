@@ -15,6 +15,11 @@ def ask(script):
 
 def main():
     print('Fogbound Builder. Unofficial. Build your own Quest app from your own game disc.\n')
+    try:
+        engine.tools()
+    except Exception as e:
+        print(e, file=sys.stderr)
+        return 1
     print('Choose your US PlayStation disc image (.bin) in the window that opens.')
     disc = ask('POSIX path of (choose file with prompt "Choose your US PlayStation disc image (.bin)")')
     if not disc:
@@ -30,7 +35,8 @@ def main():
         return print('Cancelled. No build was started.')
     # Keep the Mac awake for as long as this build runs.
     subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(os.getpid())])
-    print('Building. Keep this window open.\n')
+    engine.progress = lambda n, text: print(f'{n:3d}%  {text}', flush=True)
+    print('Building. Keep this window open. It can take over half an hour.\n')
     try:
         engine.build(Path(disc).resolve(), Path(output).resolve(), choice == 'Build and install')
     except Exception as e:
