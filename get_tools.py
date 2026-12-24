@@ -1,20 +1,24 @@
 """For developers: make the tools and Python that the downloads bring, from the official files at fixed versions.
 
 usage: get_tools.py mac|windows-python cache-folder output-folder [jlink-program]
+       get_tools.py compare tools.zip checksum-in-tools.json
 The files are downloaded into the cache folder if they are not there yet, and always checked. Read the licence of each one
 first. A Mac's Java runtimes are made with jlink, which must be of the same Java version. Without a jlink program, the one in
 the Mac download is used."""
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
 import zipfile
+import zlib
 
 import host
 import make_tools
@@ -35,6 +39,13 @@ FILES = {
 }
 APKSIGNER = '3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec'
 SIGNER_NOTICE = '2df581726e404bf9f5385107b650f6bf7800945348745ea54b7970d98e816b86'
+# lib/modules of the two Java runtimes in the download: checksum, and checksum of what is inside.
+MODULES = {
+    'java-arm64': ('96a4af6185ae99ec7c0294f03d6e780b408ddd52158f94ebd8fa14025001392a',
+                   'e16686e7ff83c7ab1bfabb06051535e6ffa0e2604f974318ff51e3c9aa9b97b5'),
+    'java-x86_64': ('a0ea368d0521103ae96f7f9acf318ff7273e73cba3f7fcc3230c4b93a0f12477',
+                   'f672d3ed7e972d0908bdc783963abdedb8db4d298fb076e6f26f17d058a3d855'),
+}
 
 
 def digest(path):
@@ -146,7 +157,58 @@ def windows_python(cache, out):
     paths.write_text(text.replace('python314.zip\n.\n', 'python314.zip\n.\n..\n', 1), encoding='ascii', newline='\n')
 
 
+def contents(d):
+    """What is inside a Java runtime's lib/modules, however it was compressed: one checksum for all its files."""
+    magic, version, flags, count, table, places, strings = struct.unpack_from('<7I', d)
+    assert magic == 0xCAFEDADA, 'Not a Java modules file'
+    at = 28 + 4 * table                                    # after the redirect table
+    offsets = struct.unpack_from('<%dI' % table, d, at)
+    places_at = at + 4 * table
+    strings_at = places_at + places
+    data_at = strings_at + strings
+    text = lambda n: d[strings_at + n:d.index(b'\0', strings_at + n)].decode()
+    result = {}
+    for place in offsets:
+        p, a = places_at + place, [0] * 8
+        while d[p] >> 3:
+            size = (d[p] & 7) + 1
+            a[d[p] >> 3] = int.from_bytes(d[p + 1:p + 1 + size], 'big')
+            p += 1 + size
+        _, module, parent, base, extension, offset, packed, full = a
+        start = data_at + offset
+        data = d[start:start + (packed or full)]
+        while packed and data[:4] == b'\xfa\xfa\xfe\xca':
+            inside, size, name = struct.unpack_from('<QQI', data, 4)
+            assert text(name) == 'zip', text(name)
+            data = zlib.decompress(data[29:29 + inside])
+            assert len(data) == size
+        assert len(data) == full
+        name = '/%s/%s%s%s' % (text(module), text(parent) + '/' if parent else '', text(base), '.' + text(extension) if extension else '')
+        assert name not in result, name
+        result[name] = hashlib.sha256(data).hexdigest()
+    assert len(result) == count, 'Incomplete Java modules file'
+    # The entries for folders only say where things are in this one file.
+    lines = ['%s %s\n' % i for i in sorted(result.items()) if not i[0].startswith(('/modules', '/packages', '//'))]
+    return hashlib.sha256(''.join(lines).encode()).hexdigest()
+
+
+def compare(archive, known):
+    """Are these the tools in the download? Every file must be the same, but a Mac may compress lib/modules differently."""
+    with zipfile.ZipFile(archive) as z:
+        files = json.loads(z.read('list.json'))
+        for name, (checksum, inside) in MODULES.items():
+            path = name + '/lib/modules'
+            print(path, 'is packed the same' if files[path][0] == checksum else 'is packed differently', flush=True)
+            found = contents(z.read(path))
+            assert found == inside, 'Different Java files: %s %s' % (path, found)
+            files[path][0] = checksum
+    assert hashlib.sha256(json.dumps(files, indent=0, sort_keys=True).encode()).hexdigest() == known, 'Different tools'
+    print('The same', len(files), 'tools as in the download')
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == 'compare':
+        sys.exit(compare(*sys.argv[2:]))
     kind, cache, out = sys.argv[1], *(Path(a).resolve() for a in sys.argv[2:4])
     cache.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True)
