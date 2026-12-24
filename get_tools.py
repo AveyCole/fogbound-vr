@@ -158,7 +158,7 @@ def windows_python(cache, out):
 
 
 def contents(d):
-    """What is inside a Java runtime's lib/modules, however it was compressed: one checksum for all its files."""
+    """What is inside a Java runtime's lib/modules, however it was compressed: the checksum of every file."""
     magic, version, flags, count, table, places, strings = struct.unpack_from('<7I', d)
     assert magic == 0xCAFEDADA, 'Not a Java modules file'
     at = 28 + 4 * table                                    # after the redirect table
@@ -188,8 +188,11 @@ def contents(d):
         result[name] = hashlib.sha256(data).hexdigest()
     assert len(result) == count, 'Incomplete Java modules file'
     # The entries for folders only say where things are in this one file.
-    lines = ['%s %s\n' % i for i in sorted(result.items()) if not i[0].startswith(('/modules', '/packages', '//'))]
-    return hashlib.sha256(''.join(lines).encode()).hexdigest()
+    return {n: v for n, v in result.items() if not n.startswith(('/modules', '/packages', '//'))}
+
+
+def total(files):
+    return hashlib.sha256(''.join('%s %s\n' % i for i in sorted(files.items())).encode()).hexdigest()
 
 
 def compare(archive, known):
@@ -199,7 +202,7 @@ def compare(archive, known):
         for name, (checksum, inside) in MODULES.items():
             path = name + '/lib/modules'
             print(path, 'is packed the same' if files[path][0] == checksum else 'is packed differently', flush=True)
-            found = contents(z.read(path))
+            found = total(contents(z.read(path)))
             assert found == inside, 'Different Java files: %s %s' % (path, found)
             files[path][0] = checksum
     assert hashlib.sha256(json.dumps(files, indent=0, sort_keys=True).encode()).hexdigest() == known, 'Different tools'
