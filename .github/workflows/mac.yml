@@ -1,14 +1,35 @@
-# Checks the Mac version on one of GitHub's own Macs. Started by hand, or when compare.sha256 changes on the mac branch. It has no game disc and no signing key:
-# compare.py puts zeros where disc data would go, and only a checksum of the result is kept.
-name: Mac check
+# Checks the builder on GitHub's own computers. Started by hand, or when compare.sha256 changes on the mac branch.
+# There is no game disc and no signing key here: compare.py puts zeros where disc data would go, and only a
+# checksum of the result is kept.
+name: Checks
 on:
   workflow_dispatch:
   push:
     branches: [mac]
-    paths: [compare.sha256]
+    paths: [compare.sha256, .github/workflows/mac.yml]
 permissions:
   contents: read
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.15']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Safety checks
+        run: |
+          python test_builder.py
+          if ($LASTEXITCODE) { exit 1 }
+          python test_maps.py
+      - name: Protected password, with a throwaway value
+        run: |
+          python -c "import host,secrets; v=secrets.token_hex(30); assert host.read_password(host.keep_password(v))==v; print('Works')"
   mac:
     runs-on: macos-15
     timeout-minutes: 340
