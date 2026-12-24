@@ -22,6 +22,6 @@ Fogbound Builder is an unofficial, non-commercial fan project. It is not affilia
 | OpenXR headers and loader, Khronos Group | Apache 2.0 | <https://github.com/KhronosGroup/OpenXR-SDK> |
 | Crashed Abandoned Car, by Rashad Ibrahimli. Scaled, door adjusted, recoloured, texture resized | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | <https://sketchfab.com/3d-models/crashed-abandoned-car-game-ready-66ef51a84c9843dda53bf0b4b9020011> |
 | Retro Car with Interior, by Bricchi Games. Steering wheel separated, scaled and retextured | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | <https://bricchi-games.itch.io/retro-car-with-interior> |
-| Impact, scrape, chain and tap sounds | Original foley recorded by the author of Fogbound VR. GPL-3.0-or-later, like the rest of our files | |
+| Impact, scrape, chain, tap and handling sounds | Original foley recorded by the author of Fogbound VR. GPL-3.0-or-later, like the rest of our files | |
 
 The artists do not endorse this project. The Android NDK supplies the C++ runtime from the player's own installation. Full licence texts are inside `fogbound-source.zip` under `files/pack/assets` and in the public port, and are copied into the finished app.

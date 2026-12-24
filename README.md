@@ -8,15 +8,15 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Kona
 
 You need:
 
-- Windows 10 or 11 (64-bit), about 2 GB of free space for each build, and room for the Android tools.
+- Windows 10 or 11 (64-bit), or a Mac. About 2 GB of free space for each build, and room for the Android tools.
 - Your own unmodified raw image of the US disc, SLUS-00707, as a `.bin` file of 616,494,480 bytes.
-- [Python](https://www.python.org/downloads/windows/) 3.10 or newer.
+- [Python](https://www.python.org/downloads/) 3.10 or newer.
 - [Android Studio](https://developer.android.com/studio). Open it, choose **More Actions > SDK Manager**, tick **Show Package Details**, and install these exact versions:
   - SDK Platforms: **Android 16 (API 36)**, Android SDK Platform 36
   - SDK Tools: **Android SDK Build-Tools 36.0.0**
   - SDK Tools: **NDK (Side by side) 27.2.12479018**
   - SDK Tools: **Android SDK Platform-Tools**
-- To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this PC.
+- To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this computer.
 
 The builder finds Android Studio in its usual place. If yours is somewhere else, create `local.json` next to the builder. Every line is optional:
 
@@ -28,9 +28,11 @@ The builder finds Android Studio in its usual place. If yours is somewhere else,
 
 `work` is where downloads and temporary files go.
 
-## Build
+On a Mac, write paths like `/Users/you/Library/Android/sdk`.
 
-1. Download the newest **Fogbound Builder** zip from this project's **Releases** page. Extract the whole folder and open **Fogbound Builder.exe**.
+## Build on Windows
+
+1. Download the newest zip ending in **Windows** from this project's **Releases** page. Extract the whole folder and open **Fogbound Builder.exe**.
 2. Choose your disc image and an output folder.
 3. Tick **Install on Quest via USB** if your headset is connected.
 4. Press **Build APK**, or **Build and install**.
@@ -39,19 +41,30 @@ A full build compiles the whole game and can take from several minutes to over h
 
 Windows may warn that **Fogbound Builder.exe** comes from an unknown publisher, because it is not signed. Its source is in `ui`. You can also use the command line below and leave the program out.
 
+## Build on a Mac
+
+1. Download the newest zip ending in **Mac** from the **Releases** page and open it to extract the folder.
+2. Open **Terminal**. Type `bash`, then a space, drag **Fogbound Builder.command** from the folder into the window and press Return.
+3. Choose your disc image and an output folder in the windows that open, then choose **Build APK** or **Build and install**.
+
+macOS may ask whether Terminal can use the folder your disc image is in. Choose **Allow**. Keep the Terminal window open until it says the APK is ready. The Mac stays awake while it builds.
+
+## Your finished app
+
 Only build for yourself. **Do not share the finished APK.** It contains game code and data from your disc.
 
 ## Update an existing install
 
-Build with the newer builder on the same PC and tick **Install on Quest via USB**, with **Fogbound XR Local** closed on the headset. It installs over the old version and keeps your saves and your copied disc image. Do not uninstall the old app first: that deletes your saves.
+Build with the newer builder on the same computer, because every computer signs with its own key, and install by USB, with **Fogbound XR Local** closed on the headset. It installs over the old version and keeps your saves and your copied disc image. Do not uninstall the old app first: that deletes your saves.
 
 ## What the VR version does
 
 - First person, with your head and both hands tracked, a holster, and items, doors and weapons you use by hand.
+- Either hand can take the flashlight from your chest: reach for it and squeeze the grip. The other hand stays free for a weapon.
 - You can pick up, push, throw or break loose things, and take items from where they lie.
 - The opening drive, the crash and the cafe wake-up play around you instead of on a screen. So do the televisions in the mall. The other films play as films.
 
-Tested on a Quest 2, with the US disc only.
+Tested on a Quest 2, with the US disc only. The Mac builder is new: it compiles exactly the same game as the Windows one, but a complete build with a real disc has not been reported on a Mac yet.
 
 ## What it does
 
@@ -60,9 +73,9 @@ Tested on a Quest 2, with the US disc only.
 3. Combines them with this project's VR code and checks every file.
 4. Rebuilds the opening scene and map tables from your disc, then compiles the app.
 5. Checks that the game library is identical to the tested version. If it is not, the build stops.
-6. Signs the app with a key created on your PC.
+6. Signs the app with a key created on your computer.
 
-The key is kept in `%LOCALAPPDATA%\Fogbound Builder\signing`. Back that folder up and never share it. Without it, you cannot install updates over your existing app.
+On Windows the key is kept in `%LOCALAPPDATA%\Fogbound Builder\signing`. On a Mac it is in `~/Library/Application Support/Fogbound Builder/signing`, with its password in your login keychain. Back it up and never share it. Without it, you cannot install updates over your existing app.
 
 Installing by USB adds a separate app named **Fogbound XR Local**, copies your disc image to it and leaves it closed. If a different disc image is already there, it stops without replacing it.
 
@@ -70,6 +83,8 @@ Installing by USB adds a separate app named **Fogbound XR Local**, copies your d
 
     python engine.py --disc "D:\Games\disc.bin" --output "D:\Builds"
     python engine.py --disc "D:\Games\disc.bin" --check
+
+On a Mac, use `python3` and Mac paths.
 
 `--check` only checks the disc. `--install` installs by USB. `--unsigned` tests the whole build without creating or using a signing key.
 
