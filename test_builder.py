@@ -68,7 +68,7 @@ class Assemble(Temp):
         p.write_bytes(p.read_bytes()+b'x')
         with self.assertRaisesRegex(RuntimeError,'Download the builder again'):s.assemble(p,h,[],self.tmp/'out')
     def test_unsafe_names(self):
-        for bad in ('../escape','/root','Q:/top','one\\two','safe/file.','LPT1.txt','name:stream','empty//part','SAFE/File','a/../b','tab\tname'):
+        for bad in ('../escape','/root','Q:/top','one\\two','safe/file.','LPT1.txt','name:stream','empty//part','SAFE/File','a/../b','tab\tname','a/con/b','Nul .x','com\u00b9'):
             with self.subTest(bad),self.assertRaisesRegex(RuntimeError,'Unsafe'):
                 self.run_it({'safe/file':self.entry('own',b'x'),bad:self.entry('own',b'x')},{'safe/file':'x'})
             self.assertFalse((self.tmp/'out').exists())
