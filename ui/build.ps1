@@ -21,7 +21,7 @@ try {
     if ($SelfTest) { $Options += @('/target:exe','/define:SELFTEST') } else { $Options += '/target:winexe' }
     & $Compiler @Options "/out:$Exe" "$PSScriptRoot\Builder.cs" "$PSScriptRoot\Worker.cs"
     if ($LASTEXITCODE) { throw 'UI compiler failed' }
-    foreach ($name in @("android.py","engine.py","source.py","native.py","ndk_runtime.py","scene.py","disc_maps.py","layout.json","reference.json","fogbound-source.zip","README.md","LICENSE","NOTICES.md")) {
+    foreach ($name in @("android.py","engine.py","host.py","source.py","native.py","ndk_runtime.py","scene.py","disc_maps.py","layout.json","reference.json","fogbound-source.zip","README.md","LICENSE","NOTICES.md")) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../$name") -Destination $Destination -Force
     }
     Write-Output $Exe
