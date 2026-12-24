@@ -61,7 +61,8 @@ def run(source,dest,llvm,progress,incremental=False):
         return expand(a)
     progress(69,'Linking the native ARM64 library')
     call([tool('clang++'),rsp('link',map(link_arg,plan['link']))])
-    call([tool('llvm-strip'),'--strip-unneeded',str(output),'-o',str(dest/'libmain.so')])
+    # The compiler's name goes too: it differs between Windows and macOS, though the code it makes does not.
+    call([tool('llvm-strip'),'--strip-unneeded','--remove-section=.comment',str(output),'-o',str(dest/'libmain.so')])
     return dest/'libmain.so'
 if __name__=='__main__':
     run(*map(Path,sys.argv[1:4]),lambda n,x: print(n,x,flush=True),True)
