@@ -95,7 +95,7 @@ def java(archive, out, jlink):
     with tarfile.open(archive) as t:
         for m in t:
             name = m.name.split('/Contents/Home/')[-1]
-            if m.isfile() and '/Contents/Home/' in m.name and (name.startswith(('jmods/', 'bin/jlink', 'lib/')) or name in ('LICENSE', 'ASSEMBLY_EXCEPTION', 'ADDITIONAL_LICENSE_INFO')):
+            if m.isfile() and '/Contents/Home/' in m.name:
                 target = out / 'jdk' / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(t.extractfile(m).read())
