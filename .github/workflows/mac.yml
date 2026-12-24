@@ -93,6 +93,8 @@ jobs:
               if not n.startswith('llvm/'):
                   print(sha[:16], int(run), n)
           PY
+      - name: The tools are the same as in the download
+        run: python3 get_tools.py compare "$RUNNER_TEMP/made/tools.zip" "$(git show HEAD:tools.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["mac"])')"
       - name: The launcher, on a Mac with no Python or Android tools
         run: |
           app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; mkdir -p "$app" "$RUNNER_TEMP/new user"
@@ -123,5 +125,3 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" | tail -2
           python3 make_shell.py "$RUNNER_TEMP/work/source/pack" "$ANDROID_HOME" "${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-$JAVA_HOME}}" "$RUNNER_TEMP/shell"
-      - name: The tools are the same as in the download
-        run: git diff --exit-code tools.json
