@@ -2,7 +2,7 @@
 import io,json,os,tempfile,unittest,zipfile
 from pathlib import Path
 from unittest.mock import patch
-import engine as e, source as s, host as h
+import engine as e, source as s, host as h, toolbox as tb, android as ap, girl
 
 def archive(path,files,root='repo-1'):
     with zipfile.ZipFile(path,'w') as z:
@@ -126,9 +126,9 @@ class Build(Temp):
                 w=Path(a[a.index('--work')+1]);w.mkdir();(w/'unsigned.apk').write_bytes(b'apk')
             return ''
         import disc_maps,ndk_runtime
-        with patch.multiple(e,HERE=self.tmp/'home',LOCAL=self.tmp/'local',SIZE=1,SHA=e.sha(img),call=call,tools=lambda:(Path('s'),Path('j'),Path('b'),Path('l')),sign=lambda *a:signed.append(a) or self.fail('signed')),\
+        with patch.multiple(e,HERE=self.tmp/'home',LOCAL=self.tmp/'local',SIZE=1,SHA=e.sha(img),call=call,tools=lambda:tb.Tools(*map(Path,'ljkab')),sign=lambda *a:signed.append(a) or self.fail('signed')),\
              patch.object(e.sources,'fetch',lambda *a:[]),patch.object(e.sources,'assemble',lambda p,h,a,d:(d/'pack').mkdir(parents=True)),patch.object(e.scene,'generate',lambda *a:None),\
-             patch.object(disc_maps,'generate',lambda *a:None),patch.object(ndk_runtime,'materialize',lambda *a:None),patch.object(e.native,'run',native),patch.dict(os.environ):
+             patch.object(disc_maps,'generate',lambda *a:None),patch.object(girl,'generate',lambda d,src:self.assertEqual(d,img)),patch.object(ndk_runtime,'materialize',lambda *a:None),patch.object(e.native,'run',native),patch.dict(os.environ):
             e.build(img,self.tmp/'out',False,unsigned=unsigned)
         return signed
     def test_unsigned_build_never_signs(self):
@@ -137,6 +137,91 @@ class Build(Temp):
     def test_unsigned_build_is_never_installed(self):
         img=self.tmp/'d.bin';img.write_bytes(b'd')
         with patch.multiple(e,SIZE=1,SHA=e.sha(img)),self.assertRaisesRegex(RuntimeError,'cannot be installed'):e.build(img,self.tmp/'o',True,unsigned=True)
+
+class Toolbox(Temp):
+    """Unpacking the tools that come with the builder."""
+    FILES={'llvm/bin/'+n+h.EXE:n.encode() for n in ('clang','ld.lld','llvm-ar','llvm-objcopy','llvm-strip')}
+    def setUp(self):
+        super().setUp();self.here=self.tmp/'the builder';self.here.mkdir();self.home=self.tmp/'work here'
+        self.files={**self.FILES,'apksigner.jar':b'j','adb/adb'+h.EXE:b'a'};java='java' if h.WINDOWS else 'java-'+tb.platform.machine()
+        for n in ('java','keytool'):self.files[java+'/bin/'+n+h.EXE]=n.encode()
+        p=patch.object(tb,'HERE',self.here);p.start();self.addCleanup(p.stop)
+    def pack(self,change=None,lock=None,extra=None):
+        index=json.dumps({n:[s.digest(d),True] for n,d in self.files.items()}).encode()
+        with zipfile.ZipFile(self.here/'tools.zip','w') as z:
+            z.writestr('list.json',index)
+            for n,d in self.files.items():z.writestr(n,b'changed' if n==change else d)
+            if extra:z.writestr(extra,b'x')
+        (self.here/'tools.json').write_text(json.dumps({k:lock or s.digest(index) for k in ('windows','mac')}))
+    def find(self,config={}):
+        with patch.object(tb.host,'MAC',not h.WINDOWS):return tb.find(config,self.home)
+    def test_unpacks_once_and_repairs(self):
+        self.pack();t=self.find();self.assertEqual(t.java.read_bytes(),b'java');self.assertEqual((t.llvm/('clang'+h.EXE)).read_bytes(),b'clang')
+        if not h.WINDOWS:self.assertTrue(os.access(t.java,os.X_OK))
+        with patch.object(tb,'unpack',wraps=tb.unpack),patch.object(tb.tempfile,'mkdtemp',side_effect=AssertionError('unpacked again')):self.assertEqual(self.find(),t)
+        t.java.write_bytes(b'broken');self.assertEqual(self.find().java.read_bytes(),b'java')
+        self.assertEqual(len(list(self.home.iterdir())),1)
+    def test_damaged_or_foreign_archive(self):
+        for args,words in ((dict(change='apksigner.jar'),'Damaged build tool: apksigner'),(dict(lock='0'*64),'do not belong'),(dict(extra='more.exe'),'Unexpected file')):
+            self.pack(**args)
+            with self.subTest(args),self.assertRaisesRegex(RuntimeError,words):self.find()
+            self.assertEqual(list(self.home.iterdir()),[])
+        (self.here/'tools.zip').write_bytes(b'cut off')
+        with self.assertRaisesRegex(RuntimeError,'damaged'):self.find()
+    def test_unsafe_names(self):
+        for bad in ('../out','/root','a\\b','C:/x','a//b','./a'):
+            index=json.dumps({bad:['0',False]}).encode()
+            with self.subTest(bad),self.assertRaisesRegex(RuntimeError,'Unsafe'):tb.read_list(index,s.digest(index))
+    def test_full_disk(self):
+        self.pack()
+        with patch.object(tb,'SPACE',1<<62),self.assertRaisesRegex(RuntimeError,'free space'):self.find()
+    def test_own_tools_can_be_used(self):
+        self.pack();sdk=self.tmp/'sdk'
+        with self.assertRaisesRegex(RuntimeError,'Missing build tool'):self.find(dict(sdk=str(sdk),jdk=str(sdk)))
+        self.assertFalse(self.home.exists())
+        with patch.dict(os.environ,ANDROID_HOME=str(sdk)):
+            (self.here/'tools.zip').unlink()
+            with self.assertRaisesRegex(RuntimeError,'complete builder'):self.find()
+
+class Girl(unittest.TestCase):
+    """The ghost girl's scene. Her model comes from the disc, so these only check the arithmetic and the locks."""
+    def test_arithmetic(self):
+        import math
+        for i in range(-700,700):self.assertAlmostEqual(girl.sine(i/50),math.sin(i/50),13)
+        m=girl.times(girl.turn(0,31),girl.turn(1,-77),girl.turn(2,140))
+        for a in (girl.squared([[1.02*v for v in r] for r in m]),girl.flip(girl.inverse(m))):
+            for x,y in zip(a,m):
+                for p,q in zip(x,y):self.assertAlmostEqual(p,q,12)
+    def test_another_disc_stops(self):
+        with patch.object(girl,'read',lambda *a:bytes(60160)),self.assertRaises(ValueError):girl.generate(None,None)
+        with patch.object(girl,'make',lambda *a:b'x'),patch.object(girl,'read',lambda *a:b''),self.assertRaisesRegex(ValueError,'mismatch'):girl.generate(None,None)
+    def test_only_our_numbers_are_shipped(self):
+        self.assertEqual(len(girl.CLEAR),len(girl.FRAMES));self.assertLess(Path(girl.__file__).stat().st_size,20000)
+
+class App(Temp):
+    """Packing the finished app without Google's tools."""
+    def setUp(self):
+        super().setUp();self.pack=self.tmp/'pack';files={'lib/'+n:n.encode() for n in ap.SO};files.update({'shell/'+n:b'%d'%len(n)*(i+1) for i,n in enumerate(ap.SHELL)})
+        files.update({'assets/a.txt':b'text','android/A.java':b'','sdl/B.java':b''})
+        for n,d in files.items():(self.pack/n).parent.mkdir(parents=True,exist_ok=True);(self.pack/n).write_bytes(d)
+        (self.pack/'inputs.json').write_text(json.dumps({n:s.digest(d) for n,d in files.items()}))
+        self.lib=self.tmp/'libmain.so';self.lib.write_bytes(b'\x7fELF\x02\x01'+bytes(10)+b'\x03\x00\xb7\x00\x00SDL_main\x00')
+        p=patch.object(ap,'HERE',self.pack.resolve());p.start();self.addCleanup(p.stop)
+    def test_contents_and_alignment(self):
+        with patch('sys.stdout',io.StringIO()):ap.package(self.tmp/'w',self.lib);ap.package(self.tmp/'w2',self.lib)
+        apk=self.tmp/'w/unsigned.apk';self.assertTrue(ap.aligned(apk));self.assertEqual(apk.read_bytes(),(self.tmp/'w2/unsigned.apk').read_bytes())
+        with zipfile.ZipFile(apk) as z:
+            self.assertEqual({i.filename for i in z.infolist() if not i.compress_type},set(ap.SHELL)-{'classes.dex'});self.assertEqual(len(z.namelist()),10)
+            self.assertEqual(z.read('lib/arm64-v8a/libmain.so'),self.lib.read_bytes())
+    def test_misaligned_is_noticed(self):
+        with zipfile.ZipFile(self.tmp/'x.apk','w') as z:
+            for n in ('a','ab','abc'):z.writestr(n,b'12345')
+        self.assertFalse(ap.aligned(self.tmp/'x.apk'))
+    def test_changed_or_added_file_stops(self):
+        for n in ('assets/new.txt','lib/libSDL2.so'):
+            with self.subTest(n):
+                (self.pack/n).write_bytes(b'?')
+                with self.assertRaises(SystemExit):ap.package(self.tmp/'w',self.lib)
 
 class Install(unittest.TestCase):
     def check_install(self,game='absent',pid='',should_fail=False,model='Quest 2'):

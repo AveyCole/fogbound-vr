@@ -25,8 +25,7 @@ def run(source,dest,llvm,progress,incremental=False):
         if f.endswith('_extracted_data.c'):
             call([tool('clang'),'--target=aarch64-none-linux-android30','-x','assembler','-c',f,'-o',str(output)])
             return
-        exe=tool('clang++'  if f.endswith('.cpp') else 'clang')
-        call([exe,*map(expand,plan['options'][i]),'-Wno-unknown-warning-option','-MMD','-MF',str(output.parent/'in.d'),'-o',str(output),'-c',f])
+        call([tool('clang'),*(['--driver-mode=g++'] if f.endswith('.cpp') else []),*map(expand,plan['options'][i]),'-Wno-unknown-warning-option','-MMD','-MF',str(output.parent/'in.d'),'-o',str(output),'-c',f])
     cnt=min(8,max(2,(os.cpu_count() or 4)-2))
     with pool.ThreadPoolExecutor(cnt) as workers:
         futures=[workers.submit(compile_one,i) for i in range(len(jobs))]
@@ -60,7 +59,7 @@ def run(source,dest,llvm,progress,incremental=False):
         if a.startswith('@lib'):return (dest/a[4:]).as_posix()
         return expand(a)
     progress(69,'Linking the native ARM64 library')
-    call([tool('clang++'),rsp('link',map(link_arg,plan['link']))])
+    call([tool('clang'),'--driver-mode=g++',rsp('link',map(link_arg,plan['link']))])
     # The compiler's name goes too: it differs between Windows and macOS, though the code it makes does not.
     call([tool('llvm-strip'),'--strip-unneeded','--remove-section=.comment',str(output),'-o',str(dest/'libmain.so')])
     return dest/'libmain.so'

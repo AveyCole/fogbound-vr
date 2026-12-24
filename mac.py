@@ -15,6 +15,7 @@ def ask(script):
 
 def main():
     print('Fogbound Builder. Unofficial. Build your own Quest app from your own game disc.\n')
+    engine.progress = lambda n, text: print(f'{n:3d}%  {text}', flush=True)
     try:
         engine.tools()
     except Exception as e:
@@ -35,7 +36,6 @@ def main():
         return print('Cancelled. No build was started.')
     # Keep the Mac awake for as long as this build runs.
     subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(os.getpid())])
-    engine.progress = lambda n, text: print(f'{n:3d}%  {text}', flush=True)
     print('Building. Keep this window open. It can take several minutes or more.\n')
     try:
         engine.build(Path(disc).resolve(), Path(output).resolve(), choice == 'Build and install')

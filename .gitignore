@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 local.json
 *.bin
+tools.zip
+python-*.tar.gz
+runtime/
 *.apk
 *.p12
 *.dpapi

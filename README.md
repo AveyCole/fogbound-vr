@@ -16,27 +16,12 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Kona
 
 You need:
 
-- Windows 10 or 11 (64-bit), or a Mac. About 2 GB of free space for each build, and room for the Android tools.
+- Windows 10 or 11 (64-bit), or a Mac.
+- About 3 GB of free space.
 - Your own unmodified raw image of the US disc, SLUS-00707, as a `.bin` file of 616,494,480 bytes.
-- [Python](https://www.python.org/downloads/) 3.10 or newer.
-- [Android Studio](https://developer.android.com/studio). Open it, choose **More Actions > SDK Manager**, tick **Show Package Details**, and install these exact versions:
-  - SDK Platforms: **Android 16 (API 36)**, Android SDK Platform 36
-  - SDK Tools: **Android SDK Build-Tools 36.0.0**
-  - SDK Tools: **NDK (Side by side) 27.2.12479018**
-  - SDK Tools: **Android SDK Platform-Tools**
 - To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this computer.
 
-The builder finds Android Studio in its usual place. If yours is somewhere else, create `local.json` next to the builder. Every line is optional:
-
-    {
-      "sdk": "D:/Android/Sdk",
-      "jdk": "D:/Android/Android Studio/jbr",
-      "work": "D:/Fogbound work"
-    }
-
-`work` is where downloads and temporary files go.
-
-On a Mac, write paths like `/Users/you/Library/Android/sdk`.
+**There is nothing else to install.** The compiler and the other tools come with the download. They stay in the builder's own folders and do not change anything else on your computer.
 
 ## Build on Windows
 
@@ -70,18 +55,23 @@ Build with the newer builder on the same computer, because every computer signs 
 - First person, with your head and both hands tracked, a holster, and items, doors and weapons you use by hand.
 - Either hand can take the flashlight from your chest: reach for it and squeeze the grip. The other hand stays free for a weapon.
 - You can pick up, push, throw or break loose things, and take items from where they lie.
-- The opening drive, the crash and the cafe wake-up play around you instead of on a screen. So do the televisions in the mall. The other films play as films.
+- The opening drive, the crash and the cafe wake-up play around you instead of on a screen. So do the televisions in the mall and the ghost girl. The other films play as films.
 
 Tested on a Quest 2, with the US disc only. The Mac builder is new: it compiles exactly the same game as the Windows one, but a complete build with a real disc has not been reported on a Mac yet.
 
 ## What it does
 
 1. Checks that your disc image is the supported version. The image is never uploaded.
-2. Downloads two public source archives from GitHub at fixed versions, about 67 MB, the first time only: [SlickAmogus/sh1pc](https://github.com/SlickAmogus/sh1pc) and [SlickAmogus/PsyCross](https://github.com/SlickAmogus/PsyCross). Nothing in them is run.
-3. Combines them with this project's VR code and checks every file.
-4. Rebuilds the opening scene and map tables from your disc, then compiles the app.
-5. Checks that the game library is identical to the tested version. If it is not, the build stops.
-6. Signs the app with a key created on your computer.
+2. Unpacks its own build tools, the first time only.
+3. Downloads two public source archives from GitHub at fixed versions, about 67 MB, the first time only: [SlickAmogus/sh1pc](https://github.com/SlickAmogus/sh1pc) and [SlickAmogus/PsyCross](https://github.com/SlickAmogus/PsyCross). Nothing in them is run.
+4. Combines them with this project's VR code and checks every file.
+5. Rebuilds the opening scene, the ghost girl and the map tables from your disc, then compiles the app.
+6. Checks that the game library is identical to the tested version. If it is not, the build stops.
+7. Signs the app with a key created on your computer.
+
+The tools and the downloaded source are kept in `%LOCALAPPDATA%\Fogbound Builder` on Windows, and in `~/Library/Application Support/Fogbound Builder` on a Mac. You can delete everything there **except the `signing` folder** and any apps you saved in `Builds`. To use another drive, create `local.json` next to the builder:
+
+    {"work": "D:/Fogbound work"}
 
 On Windows the key is kept in `%LOCALAPPDATA%\Fogbound Builder\signing`. On a Mac it is in `~/Library/Application Support/Fogbound Builder/signing`, with its password in your login keychain. Back it up and never share it. Without it, you cannot install updates over your existing app.
 
@@ -89,12 +79,16 @@ Installing by USB adds a separate app named **Fogbound XR Local**, copies your d
 
 ## Command line
 
-    python engine.py --disc "D:\Games\disc.bin" --output "D:\Builds"
-    python engine.py --disc "D:\Games\disc.bin" --check
+On Windows, in the builder's folder:
 
-On a Mac, use `python3` and Mac paths.
+    runtime\python.exe engine.py --disc "D:\Games\disc.bin" --output "D:\Builds"
+    runtime\python.exe engine.py --disc "D:\Games\disc.bin" --check
 
 `--check` only checks the disc. `--install` installs by USB. `--unsigned` tests the whole build without creating or using a signing key.
+
+## Work from the source code
+
+The source code on GitHub does not hold the build tools. To use it without the download from **Releases**, install [Python](https://www.python.org/downloads/) 3.10 or newer and, with [Android Studio](https://developer.android.com/studio), **Android SDK Build-Tools 36.0.0**, **NDK (Side by side) 27.2.12479018** and **Android SDK Platform-Tools**. If they are not in the usual place, name them in `local.json` as `sdk` and `jdk`. `get_tools.py` and `make_tools.py` show how the tools in the download were gathered, unchanged, and `make_shell.py` rebuilds the app's small Java part and compares it with the ready file.
 
 ## Licences
 
@@ -108,7 +102,7 @@ The public port states that it grants no licence for the decompiled game code it
   <em>Cheddar Butt</em>
 </p>
 
-It's free as always but if you love what I've done here or in even in an otherwise totally unrelated capacity and you want to buy me a coffee or support continued development, it is always immensely appreciated and you can do so at the following links:
+It's free as always but if you love what I've done and want to buy me a coffee or support continued development, it is always immensely appreciated and you can do so at the following links:
 
 <p align="center">
   <a href="https://ko-fi.com/aveycole">Support on Ko-fi</a> | <a href="https://buymeacoffee.com/aveycole">Buy Me a Coffee</a>
