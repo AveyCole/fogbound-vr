@@ -1,0 +1,80 @@
+# Fogbound Builder
+
+Build a VR version of the 1999 PlayStation game for your own Meta Quest, from your own game disc.
+
+This is an unofficial fan project. It is not affiliated with or endorsed by Konami. **This download contains no game files, no game code and no finished app.** You need your own copy of the US release.
+
+## Before you start
+
+You need:
+
+- Windows 10 or 11 (64-bit), about 2 GB of free space for each build, and room for the Android tools.
+- Your own unmodified raw image of the US disc, SLUS-00707, as a `.bin` file of 616,494,480 bytes.
+- [Python](https://www.python.org/downloads/windows/) 3.10 or newer.
+- [Android Studio](https://developer.android.com/studio). Open it, choose **More Actions > SDK Manager**, tick **Show Package Details**, and install these exact versions:
+  - SDK Platforms: **Android 16 (API 36)**, Android SDK Platform 36
+  - SDK Tools: **Android SDK Build-Tools 36.0.0**
+  - SDK Tools: **NDK (Side by side) 27.2.12479018**
+  - SDK Tools: **Android SDK Platform-Tools**
+- To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this PC.
+
+The builder finds Android Studio in its usual place. If yours is somewhere else, create `local.json` next to the builder. Every line is optional:
+
+    {
+      "sdk": "D:/Android/Sdk",
+      "jdk": "D:/Android/Android Studio/jbr",
+      "work": "D:/Fogbound work"
+    }
+
+`work` is where downloads and temporary files go.
+
+## Build
+
+1. Download the newest **Fogbound Builder** zip from this project's **Releases** page. Extract the whole folder and open **Fogbound Builder.exe**.
+2. Choose your disc image and an output folder.
+3. Tick **Install on Quest via USB** if your headset is connected.
+4. Press **Build APK**, or **Build and install**.
+
+A full build compiles the whole game and can take from several minutes to over half an hour, depending on your PC. Keep the window open. If something goes wrong, **Build log** shows why.
+
+Windows may warn that **Fogbound Builder.exe** comes from an unknown publisher, because it is not signed. Its source is in `ui`. You can also use the command line below and leave the program out.
+
+Only build for yourself. **Do not share the finished APK.** It contains game code and data from your disc.
+
+## Update an existing install
+
+Build with the newer builder on the same PC and tick **Install on Quest via USB**, with **Fogbound XR Local** closed on the headset. It installs over the old version and keeps your saves and your copied disc image. Do not uninstall the old app first: that deletes your saves.
+
+## What the VR version does
+
+- First person, with your head and both hands tracked, a holster, and items, doors and weapons you use by hand.
+- You can pick up, push, throw or break loose things, and take items from where they lie.
+- The opening drive, the crash and the cafe wake-up play around you instead of on a screen. So do the televisions in the mall. The other films play as films.
+
+Tested on a Quest 2, with the US disc only.
+
+## What it does
+
+1. Checks that your disc image is the supported version. The image is never uploaded.
+2. Downloads two public source archives from GitHub at fixed versions, about 67 MB, the first time only: [SlickAmogus/sh1pc](https://github.com/SlickAmogus/sh1pc) and [SlickAmogus/PsyCross](https://github.com/SlickAmogus/PsyCross). Nothing in them is run.
+3. Combines them with this project's VR code and checks every file.
+4. Rebuilds the opening scene and map tables from your disc, then compiles the app.
+5. Checks that the game library is identical to the tested version. If it is not, the build stops.
+6. Signs the app with a key created on your PC.
+
+The key is kept in `%LOCALAPPDATA%\Fogbound Builder\signing`. Back that folder up and never share it. Without it, you cannot install updates over your existing app.
+
+Installing by USB adds a separate app named **Fogbound XR Local**, copies your disc image to it and leaves it closed. If a different disc image is already there, it stops without replacing it.
+
+## Command line
+
+    python engine.py --disc "D:\Games\disc.bin" --output "D:\Builds"
+    python engine.py --disc "D:\Games\disc.bin" --check
+
+`--check` only checks the disc. `--install` installs by USB. `--unsigned` tests the whole build without creating or using a signing key.
+
+## Licences
+
+The VR code and builder are free software under the GNU GPL, version 3 or later. See `LICENSE` and `NOTICES.md`.
+
+The public port states that it grants no licence for the decompiled game code it contains. This project does not include that code and gives you no rights to it or to the original game. Whether you may use it depends on the law where you live.

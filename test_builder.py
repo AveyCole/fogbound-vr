@@ -1,0 +1,176 @@
+"""Safety checks for the builder. No network, headset, signing key or game file is used."""
+import io,json,os,tempfile,unittest,zipfile
+from pathlib import Path
+from unittest.mock import patch
+import engine as e, source as s
+
+def archive(path,files,root='repo-1'):
+    with zipfile.ZipFile(path,'w') as z:
+        for k,v in files.items():z.writestr(root+'/'+k,v)
+class Temp(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.tmp=Path(t.name)
+
+class Fetch(Temp):
+    def reply(self,data):
+        class R(io.BytesIO):
+            def __exit__(self,*a):pass
+        return R(data)
+    def good(self):
+        b=io.BytesIO()
+        with zipfile.ZipFile(b,'w') as z:z.writestr('r/a','x')
+        return b.getvalue()
+    def test_downloads_once_from_the_fixed_versions(self):
+        urls=[]
+        def opener(q,timeout):urls.append(q.full_url);return self.reply(self.good())
+        for _ in range(2):got=s.fetch(self.tmp/'p',lambda t:None,opener)
+        self.assertEqual(urls,['https://codeload.github.com/%s/zip/%s'%(r,c) for _,r,c,_ in s.PUBLIC])
+        self.assertTrue(all(p.is_file() for p,_ in got));self.assertEqual(list((self.tmp/'p').glob('*.part')),[])
+    def test_damaged_download_is_not_kept(self):
+        for data in (b'',b'<html>',self.good()[:-9]):
+            with self.assertRaisesRegex(RuntimeError,'incomplete'):s.fetch(self.tmp/'p',lambda t:None,lambda q,timeout:self.reply(data))
+            self.assertEqual(list((self.tmp/'p').glob('*.zip')),[])
+    def test_damaged_cache_is_replaced(self):
+        (self.tmp/'p').mkdir();(self.tmp/'p'/s.archive_name(*s.PUBLIC[0][1:3])).write_bytes(b'bad')
+        s.fetch(self.tmp/'p',lambda t:None,lambda q,timeout:self.reply(self.good()))
+        self.assertTrue(all(s.intact(p) for p in (self.tmp/'p').glob('*.zip')))
+    def test_offline_and_oversized(self):
+        def off(q,timeout):raise OSError('no route')
+        with self.assertRaisesRegex(RuntimeError,'connection'):s.fetch(self.tmp/'p',lambda t:None,off)
+        with patch.object(s,'LIMIT',10),self.assertRaisesRegex(RuntimeError,'larger'):s.fetch(self.tmp/'p',lambda t:None,lambda q,timeout:self.reply(self.good()))
+
+class Assemble(Temp):
+    BASE=b'one\r\ntwo\r\nthree\r\n'
+    def package(self,files,own=()):
+        p=self.tmp/'pack.zip'
+        with zipfile.ZipFile(p,'w') as z:
+            z.writestr('manifest.json',json.dumps(dict(format=1,files=files)))
+            for k,v in dict(own).items():z.writestr('files/'+k,v)
+        return p,s.digest(p.read_bytes())
+    def run_it(self,files,own=(),public=None):
+        archive(self.tmp/'pub.zip',{'src/a.c':self.BASE} if public is None else public)
+        p,h=self.package(files,own)
+        return s.assemble(p,h,[(self.tmp/'pub.zip','')],self.tmp/'out')
+    def entry(self,kind,data,**k):return dict(kind=kind,sha256=s.digest(data),**k)
+    def test_every_kind(self):
+        lf=self.BASE.replace(b'\r',b'');new=b'one\nNEW\nthree\n'
+        self.assertEqual(self.run_it({'g/a.c':self.entry('public',lf,path='src/a.c',eol='lf'),'g/b.c':self.entry('changed',new,path='src/a.c',eol='lf',steps=[[0,1],'NEW\n',[2,3]]),
+            'x/own.h':self.entry('own',b'mine'),'x/same.h':self.entry('own',b'mine',same_as='x/own.h')},{'x/own.h':'mine'}),4)
+        self.assertEqual([(self.tmp/'out'/n).read_bytes() for n in ('g/a.c','g/b.c','x/own.h','x/same.h')],[lf,new,b'mine',b'mine'])
+    def test_changed_public_source_stops(self):
+        f={'g/a.c':self.entry('public',self.BASE,path='src/a.c',eol='raw')}
+        with self.assertRaisesRegex(RuntimeError,'Source check'):self.run_it(f,public={'src/a.c':self.BASE+b' '})
+    def test_missing_public_file_stops(self):
+        with self.assertRaisesRegex(RuntimeError,'Missing: src/a.c'):self.run_it({'g/a.c':self.entry('public',b'',path='src/a.c',eol='raw')},public={'src/b.c':'x'})
+        self.assertFalse((self.tmp/'out').exists())
+    def test_changed_package_stops(self):
+        p,h=self.package({})
+        p.write_bytes(p.read_bytes()+b'x')
+        with self.assertRaisesRegex(RuntimeError,'Download the builder again'):s.assemble(p,h,[],self.tmp/'out')
+    def test_unsafe_names(self):
+        for bad in ('../escape','/root','Q:/top','one\\two','safe/file.','LPT1.txt','name:stream','empty//part','SAFE/File','a/../b','tab\tname'):
+            with self.subTest(bad),self.assertRaisesRegex(RuntimeError,'Unsafe'):
+                self.run_it({'safe/file':self.entry('own',b'x'),bad:self.entry('own',b'x')},{'safe/file':'x'})
+            self.assertFalse((self.tmp/'out').exists())
+    def test_line_ranges(self):
+        for steps in ([[0,4]],[[2,1]],[[1,2],[0,1]],[[-1,1]],[[1,1]]):
+            with self.subTest(steps),self.assertRaisesRegex(RuntimeError,'line range'):s.combine(self.BASE,steps)
+        self.assertEqual(s.combine(self.BASE,[[0,1],'\udcff\n']),b'one\r\n\xff\n')
+
+class Lock(unittest.TestCase):
+    def test_android_files_match_their_lock(self):
+        import ndk_runtime
+        with zipfile.ZipFile(Path(__file__).resolve().parent/'fogbound-source.zip') as z:
+            files=json.loads(z.read('manifest.json'))['files'];lock=json.loads(z.read('files/pack/inputs.json'))
+        self.assertEqual(lock.pop(ndk_runtime.KEY),ndk_runtime.RUNTIME)
+        self.assertEqual(lock,{k[5:]:v['sha256'] for k,v in files.items() if k.startswith('pack/') and k!='pack/inputs.json'})
+
+class Copies(unittest.TestCase):
+    def test_copies(self):
+        base=b'one\r\ntwo\r\nthree\r\n'
+        self.assertEqual(s.combine(base,['a',{'copy':[5,8]},'b',[0,1],{'copy':[0,3]}]),b'atwobone\r\none')
+        for bad in ([-1,2],[3,3],[4,2],[0,99]):
+            with self.subTest(bad),self.assertRaisesRegex(RuntimeError,'copy range'):s.combine(base,[{'copy':bad}])
+
+class Package(unittest.TestCase):
+    """The real package next to this file."""
+    def test_contents(self):
+        here=Path(__file__).resolve().parent;p=here/'fogbound-source.zip';ref=json.loads((here/'reference.json').read_text())
+        self.assertEqual(set(ref),{'version','package','native'});self.assertEqual(s.digest(p.read_bytes()),ref['package'])
+        with zipfile.ZipFile(p) as z:
+            files=json.loads(z.read('manifest.json'))['files'];s.safe(files)
+            own={'files/'+k for k,v in files.items() if v['kind']=='own' and 'same_as' not in v}
+            self.assertEqual(set(z.namelist()),own|{'manifest.json'})
+            for k,v in files.items():
+                if v['kind']=='own':self.assertEqual(s.digest(z.read('files/'+v.get('same_as',k))),v['sha256'])
+                # Decompiled folders may only appear as references to the public files.
+                # These three are ours; they sit there because game files include them.
+                if k.startswith(('g/src/','g/include/','p/')) and k not in ('g/src/bodyprog/sys/pc_ot_address.h','g/include/bodyprog/taken95.h','g/src/maps/characters/crash94.inc'):self.assertNotEqual(v['kind'],'own',k)
+            self.assertFalse([k for k in z.namelist() if k.lower().endswith(('.bin.iso','.apk','.p12','.dpapi','.jks')) or k.endswith('libmain.so')])
+
+class Build(Temp):
+    def test_wrong_disc(self):
+        image=self.tmp/'wrong.bin';image.write_bytes(b'bad')
+        with self.assertRaisesRegex(RuntimeError,'unmodified'):e.build(image,self.tmp/'result',True)
+        self.assertFalse((self.tmp/'result').exists())
+    def staged(self,unsigned):
+        """Run the whole engine with stand-ins for the disc, tools and compiler."""
+        img=self.tmp/'disc.bin';img.write_bytes(b'd');lib=b'\0'*0x340+bytes.fromhex('040000001400000003000000474e5500')+b'i'*20+b'code'
+        import hashlib;cfg=dict(version='T1',package='p',native=hashlib.sha256(lib[:0x350]+bytes(20)+lib[0x364:]).hexdigest())
+        (self.tmp/'home').mkdir();(self.tmp/'home/reference.json').write_text(json.dumps(cfg));(self.tmp/'home/android.py').write_text('')
+        def native(src,obj,llvm,rep):
+            obj.mkdir();(obj/'libmain.so').write_bytes(self.lib);return obj/'libmain.so'
+        self.lib=lib;signed=[]
+        def call(a,env=None):
+            if '--work' in a:
+                w=Path(a[a.index('--work')+1]);w.mkdir();(w/'unsigned.apk').write_bytes(b'apk')
+            return ''
+        import disc_maps,ndk_runtime
+        with patch.multiple(e,HERE=self.tmp/'home',LOCAL=self.tmp/'local',SIZE=1,SHA=e.sha(img),call=call,tools=lambda:(Path('s'),Path('j'),Path('b'),Path('l')),sign=lambda *a:signed.append(a) or self.fail('signed')),\
+             patch.object(e.sources,'fetch',lambda *a:[]),patch.object(e.sources,'assemble',lambda p,h,a,d:(d/'pack').mkdir(parents=True)),patch.object(e.scene,'generate',lambda *a:None),\
+             patch.object(disc_maps,'generate',lambda *a:None),patch.object(ndk_runtime,'materialize',lambda *a:None),patch.object(e.native,'run',native),patch.dict(os.environ):
+            e.build(img,self.tmp/'out',False,unsigned=unsigned)
+        return signed
+    def test_unsigned_build_never_signs(self):
+        self.assertEqual(self.staged(True),[]);self.assertEqual([p.name.startswith('Fogbound-XR-T1-UNSIGNED-') for p in (self.tmp/'out').iterdir()],[True])
+        self.assertFalse((self.tmp/'local/signing').exists());self.assertEqual(list((self.tmp/'local').glob('compile-*')),[])
+    def test_unsigned_build_is_never_installed(self):
+        img=self.tmp/'d.bin';img.write_bytes(b'd')
+        with patch.multiple(e,SIZE=1,SHA=e.sha(img)),self.assertRaisesRegex(RuntimeError,'cannot be installed'):e.build(img,self.tmp/'o',True,unsigned=True)
+
+class Install(unittest.TestCase):
+    def check_install(self,game='absent',pid='',should_fail=False,model='Quest 2'):
+        calls=[]
+        def mock(args):
+            a=args[2:]
+            calls.append(a)
+            if a[0]=='get-state':return 'device'
+            if a[0]=='install':return 'Success'
+            if a[0]=='push':return ''
+            if a[0]!='shell':raise AssertionError()
+            s=a[1]
+            if s.startswith('getprop'):return model
+            if s.startswith('pidof'):return pid
+            if s.startswith('if ['):return game
+            if s.startswith('pm path'):return 'package:/data/app/fog/base.apk'
+            if s.startswith('sha256sum'):return e.SHA
+            if s.startswith(('mv -n ','rm -f ','mkdir -p ')):return ''
+            raise AssertionError(s)
+        with patch.object(e,'call',mock),patch.object(e,'sha',return_value=e.SHA):
+            if should_fail:
+                with self.assertRaises(RuntimeError):e.install('adb','private.apk','owned.bin')
+            else:e.install('adb','private.apk','owned.bin')
+        self.assertEqual(['install','-r','private.apk'] in calls,not should_fail)
+        self.assertEqual(any(a[0]=='push' for a in calls),not should_fail and game=='absent')
+        for c in calls:
+            x=' '.join(c)
+            self.assertNotIn('uninstall',x)
+            if 'com.' in x:self.assertIn('com.aveycole.fogboundlocal',x)
+            self.assertNotIn('am start',x)
+    def test_running(self):self.check_install(pid='1234',should_fail=True)
+    def test_other_device(self):self.check_install(model='Phone',should_fail=True)
+    def test_disc_conflict(self):self.check_install(game='different',should_fail=True)
+    def test_new_install(self):self.check_install()
+    def test_update(self):self.check_install(game=e.SHA)
+
+if __name__=='__main__':unittest.main()
