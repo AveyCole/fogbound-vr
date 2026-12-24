@@ -5,6 +5,7 @@ The files are downloaded into the cache folder if they are not there yet, and al
 first. A Mac's Java runtimes are made with jlink, which must be of the same Java version. Without a jlink program, the one in
 the Mac download is used."""
 import hashlib
+import os
 from pathlib import Path, PurePosixPath
 import platform
 import shutil
@@ -29,7 +30,8 @@ FILES = {
     'corretto-macosx-x64.tar.gz': (CORRETTO % 'x64', '015521f588ea39cb595a05b8b40ae7151ee6b68ea56813f3011924e2e21cfcb0'),
     'platform-tools_r37.0.4-darwin.zip': (GOOGLE + 'platform-tools_r37.0.4-darwin.zip', 'afc79bd65189cd57bbd55ee86cecbf5ceac7df986eb44c089fe20b2797112045'),
     'android-ndk-r27c-darwin.zip': (GOOGLE + 'android-ndk-r27c-darwin.zip', '8c5685457c58a88527367d46d3f14e8c727d962c39f85344cff0c0768a73c3b7'),
-    'build-tools_r36_macosx.zip': (GOOGLE + 'build-tools_r36_macosx.zip', None),
+    # The signing tool is the same Java program for every system. The download brings it with this package's notice.
+    'build-tools_r36_windows.zip': (GOOGLE + 'build-tools_r36_windows.zip', None),
 }
 APKSIGNER = '3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec'
 SIGNER_NOTICE = '2df581726e404bf9f5385107b650f6bf7800945348745ea54b7970d98e816b86'
@@ -77,6 +79,17 @@ def unzip(path, out, wanted):
                 target.write_bytes(z.read(source))
 
 
+def as_packed(folder):
+    """The runtimes in the download were made on Windows, where jlink writes links and line ends differently."""
+    for f in folder.glob('legal/*/*'):
+        if f.is_symlink():
+            text = 'Please see ' + os.readlink(f).replace('/', '\\') + '\r\n'
+            f.unlink()
+            f.write_bytes(text.encode('ascii'))
+    release = folder / 'release'
+    release.write_bytes(release.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+
+
 def java(archive, out, jlink):
     """A small Java runtime for one kind of Mac."""
     with tarfile.open(archive) as t:
@@ -90,6 +103,7 @@ def java(archive, out, jlink):
     folder = out / 'runtime'
     subprocess.run([jlink or out / 'jdk/bin/jlink', '--module-path', out / 'jdk/jmods', '--add-modules', 'java.base,java.logging', '--strip-debug',
                     '--no-man-pages', '--no-header-files', '--compress=2', '--output', folder], check=True)
+    as_packed(folder)
     for name in ('LICENSE', 'ASSEMBLY_EXCEPTION', 'ADDITIONAL_LICENSE_INFO'):
         if (out / 'jdk' / name).is_file():
             shutil.copyfile(out / 'jdk' / name, folder / 'legal' / name)
@@ -106,8 +120,8 @@ def mac(cache, out, jlink=None, signer=None):
         unzip(get('android-ndk-r27c-darwin.zip', cache), t, lambda n: n in programs or n.startswith(keep) or
               (n.startswith(llvm + 'lib/') and n.endswith('.dylib') and n.count('/') == llvm.count('/') + 1))
         unzip(get('platform-tools_r37.0.4-darwin.zip', cache), t, lambda n: n in ('platform-tools/adb', 'platform-tools/NOTICE.txt'))
-        if not signer:  # the same file for every system
-            unzip(get('build-tools_r36_macosx.zip', cache), t, lambda n: n.endswith(('/lib/apksigner.jar', '/NOTICE.txt')))
+        if not signer:
+            unzip(get('build-tools_r36_windows.zip', cache), t, lambda n: n.endswith(('/lib/apksigner.jar', '/NOTICE.txt')))
             signer = next(t.glob('*/lib/apksigner.jar')).parent.parent
         assert (digest(Path(signer) / 'lib/apksigner.jar'), digest(Path(signer) / 'NOTICE.txt')) == (APKSIGNER, SIGNER_NOTICE), 'Unexpected signing tool'
         packs = dict(arm64=get('corretto-macosx-aarch64.tar.gz', cache), x86_64=get('corretto-macosx-x64.tar.gz', cache))
