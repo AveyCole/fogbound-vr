@@ -1,0 +1,105 @@
+# Used once for version 99: joins the pieces of the two downloads in the private draft release. It stops unless the
+# result is exactly the files that were tested, touches no published release and publishes nothing itself.
+name: Join the downloads
+on:
+  push:
+    branches: [mac]
+    paths: [.github/workflows/join.yml]
+permissions:
+  contents: write
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Get the pieces from the draft
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/releases?per_page=30" --jq '.[] | select(.draft and .tag_name == "v99") | .id' > draft
+          test "$(wc -l < draft)" = 1
+          gh api --paginate "repos/$REPO/releases/$(cat draft)/assets?per_page=100" --jq '.[] | select(.name | test("^(Windows|Mac)[.]part[0-9][0-9]$")) | "\(.id) \(.name)"' > pieces
+          test "$(wc -l < pieces)" = 37
+          mkdir parts
+          while read -r id name; do gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$id" < /dev/null > "parts/$name"; done < pieces
+      - name: Join and compare with the tested files
+        run: |
+          set -euo pipefail
+          cat parts/Windows.part* > Fogbound-Builder-99-Windows.zip
+          cat parts/Mac.part* > Fogbound-Builder-99-Mac.zip
+          printf '%s  %s\n' b60c0e47b456399d4a2be5930ba306b3ef55b01875c75cebd2ea7d4b3224797f Fogbound-Builder-99-Windows.zip \
+            37ce278b63f3dca135daa5356d2bb57881d8f7c3c025027946c0bea24fcc8d19 Fogbound-Builder-99-Mac.zip > sums
+          sha256sum -c sums
+      - name: Put the two downloads in the draft
+        run: |
+          set -euo pipefail
+          while read -r sum name; do
+            curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/zip' -T "$name" \
+              "https://uploads.github.com/repos/$REPO/releases/$(cat draft)/assets?name=$name" > answer
+            test "$(jq -r '.state + " " + .digest' answer)" = "uploaded sha256:$sum"
+            echo "$name is in the draft"
+          done < sums
+      - name: Clear away the pieces
+        run: while read -r id name; do gh api -X DELETE "repos/$REPO/releases/assets/$id" < /dev/null; done < pieces
+  real-download:
+    # The actual Mac download, opened and used on Macs that have none of the tools it brings.
+    needs: join
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the Mac download from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/releases?per_page=30" --jq '.[] | select(.draft and .tag_name == "v99") | .assets[] | select(.name == "Fogbound-Builder-99-Mac.zip") | .id')
+          gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$id" > "$RUNNER_TEMP/download.zip"
+          echo "37ce278b63f3dca135daa5356d2bb57881d8f7c3c025027946c0bea24fcc8d19  $RUNNER_TEMP/download.zip" | shasum -a 256 -c -
+      - name: Open it, on a Mac with no Python or Android tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/a new folder" "$RUNNER_TEMP/new user"
+          ditto -x -k "$RUNNER_TEMP/download.zip" "$RUNNER_TEMP/a new folder"
+          app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; ls -l "$app"
+          # Stop at the first question: here nobody can answer it.
+          printf 'def ask(script): print("ASKED"); return None\nimport mac, sys; mac.ask = ask; sys.exit(mac.main() or 0)\n' > "$app/first.py"
+          sed 's/mac\.py/first.py/' "$app/Fogbound Builder.command" > "$app/first.command"; cd /
+          for i in 1 2; do env -i HOME="$RUNNER_TEMP/new user" PATH=/usr/bin:/bin:/usr/sbin:/sbin bash "$app/first.command" | tee "$RUNNER_TEMP/$i.txt"; done
+          grep -q Unpacking "$RUNNER_TEMP/1.txt" && grep -q ASKED "$RUNNER_TEMP/2.txt" && ! grep -q Unpacking "$RUNNER_TEMP/2.txt"
+          ls "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder"
+      - name: Its Java, signing and USB tools start
+        run: |
+          kit="$(echo "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder/tools-"*)"; java="$kit/java-$(uname -m)/bin"
+          "$java/java" -version; "$java/java" -jar "$kit/apksigner.jar" --version; "$kit/adb/adb" version
+          cd "$RUNNER_TEMP"; "$java/keytool" -genkeypair -storetype PKCS12 -keystore throwaway.p12 -alias local -keyalg RSA -keysize 3072 -validity 2 -dname CN=Throwaway -storepass throwaway -noprompt
+          python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open('pack.zip','wb').write(z.read(next(n for n in z.namelist() if n.endswith('fogbound-source.zip')))); zipfile.ZipFile('pack.zip').extractall('pack')" download.zip
+          shell=$(dirname "$(find pack -name resources.arsc | head -1)"); cd "$GITHUB_WORKSPACE"
+          python3 -c "import android,sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'x'); [android.add(z,n,open(sys.argv[2]+'/'+n,'rb').read(),0) for n in ('AndroidManifest.xml','resources.arsc')]; z.close()" "$RUNNER_TEMP/dummy.apk" "$RUNNER_TEMP/$shell"
+          cd "$RUNNER_TEMP"; "$java/java" -jar "$kit/apksigner.jar" sign --ks throwaway.p12 --ks-key-alias local --ks-pass pass:throwaway --v4-signing-enabled false --out signed.apk dummy.apk
+          "$java/java" -jar "$kit/apksigner.jar" verify --verbose signed.apk | head -5; rm throwaway.p12
+      - name: It compiles the same game
+        run: |
+          app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; cp compare.py "$app"; py="$(echo "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder/python-"*)/bin/python3"
+          cd "$app"; env -i HOME="$RUNNER_TEMP/new user" PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONUTF8=1 PYTHONUNBUFFERED=1 "$py" compare.py "$RUNNER_TEMP/work" "$(cat "$GITHUB_WORKSPACE/compare.sha256")"
+      - name: Which Java files a Mac makes differently
+        run: |
+          python3 get_tools.py mac "$RUNNER_TEMP/cache" "$RUNNER_TEMP/made" | tail -1
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import get_tools, io, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1] + '/download.zip') as z:
+              ours = zipfile.ZipFile(io.BytesIO(z.read(next(n for n in z.namelist() if n.endswith('/tools.zip')))))
+          made = zipfile.ZipFile(sys.argv[1] + '/made/tools.zip')
+          for java in get_tools.MODULES:
+              a, b = (get_tools.contents(z.read(java + '/lib/modules')) for z in (ours, made))
+              odd = sorted(n for n in a.keys() | b.keys() if a.get(n) != b.get(n))
+              print(java, len(a), len(b), 'files, different:', len(odd))
+              for n in odd[:60]:
+                  print(' ', n, 'only in the download' if n not in b else 'only on the Mac' if n not in a else '')
+          PY
