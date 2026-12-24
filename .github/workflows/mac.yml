@@ -1,6 +1,6 @@
 # Checks the builder on GitHub's own computers. Started by hand, or when this file or compare.sha256 changes on the
 # mac branch. There is no game disc and no signing key here: compare.py puts zeros where disc data would go, and
-# only a checksum of the result is kept.
+# only a checksum of the result is kept. The signing tool is tried on a tiny dummy app with a throwaway key.
 name: Checks
 on:
   workflow_dispatch:
@@ -35,6 +35,14 @@ jobs:
           ui/build.ps1 -Destination "$env:RUNNER_TEMP/Fogbound Builder" -Scratch "$env:RUNNER_TEMP/scratch"
           cd "$env:RUNNER_TEMP/Fogbound Builder"
           python -c "import engine; print('All parts present')"
+      - name: With its own Python
+        run: |
+          python get_tools.py windows-python "$env:RUNNER_TEMP/cache" "$env:RUNNER_TEMP/Fogbound Builder/runtime"
+          Copy-Item test_builder.py,test_maps.py,compare.py,mac.py "$env:RUNNER_TEMP/Fogbound Builder"
+          cd "$env:RUNNER_TEMP/Fogbound Builder"
+          runtime/python.exe test_builder.py
+          if ($LASTEXITCODE) { exit 1 }
+          runtime/python.exe test_maps.py
   mac:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
@@ -72,15 +80,48 @@ jobs:
           mac.subprocess = type('Quiet', (), dict(Popen=lambda *a, **k: None, run=lambda *a, **k: None))
           assert not mac.main() and not answers
           PY
-      - name: Launcher, before the Android tools are there
+      - name: Gather the tools from the official files
         run: |
-          copy="$RUNNER_TEMP/a folder/Fogbound Builder"; mkdir -p "$copy"; cp -R . "$copy"; cd /
-          out="$(env -u ANDROID_HOME -u ANDROID_SDK_ROOT HOME="$RUNNER_TEMP/a folder" bash "$copy/Fogbound Builder.command" 2>&1)" && exit 1
-          echo "$out"; echo "$out" | grep -q 'Missing build tool'
-      - name: Android tools
+          python3 get_tools.py mac "$RUNNER_TEMP/cache" "$RUNNER_TEMP/made" > made.txt; tail -3 made.txt
+          # What went in, so that any difference from the download can be found.
+          python3 - "$RUNNER_TEMP/made/tools.zip" <<'PY'
+          import hashlib, json, sys, zipfile
+          files = json.loads(zipfile.ZipFile(sys.argv[1]).read('list.json'))
+          llvm = sorted((n, v) for n, v in files.items() if n.startswith('llvm/'))
+          print(len(llvm), 'compiler files', hashlib.sha256(json.dumps(llvm).encode()).hexdigest()[:16])
+          for n, (sha, run) in sorted(files.items()):
+              if not n.startswith('llvm/'):
+                  print(sha[:16], int(run), n)
+          PY
+      - name: The tools are the same as in the download
+        run: python3 get_tools.py compare "$RUNNER_TEMP/made/tools.zip" "$(git show HEAD:tools.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["mac"])')"
+      - name: The launcher, on a Mac with no Python or Android tools
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "build-tools;36.0.0" "platforms;android-36" | tail -3
-      - name: Compile and compare
+          app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; mkdir -p "$app" "$RUNNER_TEMP/new user"
+          cp *.py *.json LICENSE *.md fogbound-source.zip "Fogbound Builder.command" "$RUNNER_TEMP"/made/* "$app"
+          # Stop at the first question: here nobody can answer it.
+          printf 'def ask(script): print("ASKED"); return None\nimport mac, sys; mac.ask = ask; sys.exit(mac.main() or 0)\n' > "$app/first.py"
+          sed 's/mac\.py/first.py/' "$app/Fogbound Builder.command" > "$app/first.command"; cd /
+          for i in 1 2; do env -i HOME="$RUNNER_TEMP/new user" PATH=/usr/bin:/bin:/usr/sbin:/sbin bash "$app/first.command" | tee "$RUNNER_TEMP/$i.txt"; done
+          grep -q Unpacking "$RUNNER_TEMP/1.txt" && grep -q ASKED "$RUNNER_TEMP/2.txt" && ! grep -q Unpacking "$RUNNER_TEMP/2.txt"
+          kit="$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder"; ls "$kit"; du -sh "$kit"
+      - name: Java, signing and USB tools start
         run: |
-          export JAVA_HOME="${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-${JAVA_HOME_21_arm64:-$JAVA_HOME_21_X64}}}"
-          python3 compare.py "$RUNNER_TEMP/work" "$(cat compare.sha256)"
+          kit="$(echo "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder/tools-"*)"; java="$kit/java-$(uname -m)/bin"
+          "$java/java" -version; "$java/java" -jar "$kit/apksigner.jar" --version; "$kit/adb/adb" version
+          cd "$RUNNER_TEMP"; "$java/keytool" -genkeypair -storetype PKCS12 -keystore throwaway.p12 -alias local -keyalg RSA -keysize 3072 -validity 2 -dname CN=Throwaway -storepass throwaway -noprompt
+      - name: Compile and compare, with only those tools
+        run: |
+          app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; py="$(echo "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder/python-"*)/bin/python3"
+          cd "$app"; env -i HOME="$RUNNER_TEMP/new user" PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONUTF8=1 PYTHONUNBUFFERED=1 "$py" compare.py "$RUNNER_TEMP/work" "$(cat "$GITHUB_WORKSPACE/compare.sha256")"
+      - name: The signing tool works, on a tiny dummy app with a throwaway key
+        run: |
+          kit="$(echo "$RUNNER_TEMP/new user/Library/Application Support/Fogbound Builder/tools-"*)"; java="$kit/java-$(uname -m)/bin/java"
+          python3 -c "import android,sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'x'); [android.add(z,n,open(sys.argv[2]+'/'+n,'rb').read(),0) for n in ('AndroidManifest.xml','resources.arsc')]; z.close()" "$RUNNER_TEMP/dummy.apk" "$RUNNER_TEMP/work/source/pack/shell"
+          cd "$RUNNER_TEMP"; "$java" -jar "$kit/apksigner.jar" sign --ks throwaway.p12 --ks-key-alias local --ks-pass pass:throwaway --v4-signing-enabled false --out signed.apk dummy.apk
+          "$java" -jar "$kit/apksigner.jar" verify --verbose signed.apk | head -5
+          cd "$GITHUB_WORKSPACE"; python3 -c "import android,pathlib,sys; assert android.aligned(pathlib.Path(sys.argv[1]))" "$RUNNER_TEMP/signed.apk"; rm "$RUNNER_TEMP/throwaway.p12"
+      - name: The ready Java part matches its source
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" | tail -2
+          python3 make_shell.py "$RUNNER_TEMP/work/source/pack" "$ANDROID_HOME" "${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-$JAVA_HOME}}" "$RUNNER_TEMP/shell"
