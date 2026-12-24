@@ -2,7 +2,7 @@
 import io,json,os,tempfile,unittest,zipfile
 from pathlib import Path
 from unittest.mock import patch
-import engine as e, source as s
+import engine as e, source as s, host as h
 
 def archive(path,files,root='repo-1'):
     with zipfile.ZipFile(path,'w') as z:
@@ -172,5 +172,46 @@ class Install(unittest.TestCase):
     def test_disc_conflict(self):self.check_install(game='different',should_fail=True)
     def test_new_install(self):self.check_install()
     def test_update(self):self.check_install(game=e.SHA)
+
+class Host(unittest.TestCase):
+    """The macOS parts, with a stand-in for the system's Keychain tool."""
+    def keychain(self,wrong=False):
+        kept={}
+        def security(*args,text=None):
+            if args==('-i',):
+                import shlex
+                a=shlex.split(text);self.assertEqual(a[0],'add-generic-password');self.assertEqual(text.count('\n'),1)
+                kept[a[a.index('-a')+1],a[a.index('-s')+1]]=a[a.index('-w')+1];return ''
+            self.assertEqual(args[0],'find-generic-password')
+            return ('x' if wrong else '')+kept[args[args.index('-a')+1],args[args.index('-s')+1]]+'\n'
+        return kept,patch.multiple(h,WINDOWS=False,MAC=True,_security=security)
+    def test_password_round_trip(self):
+        kept,mac=self.keychain()
+        with mac:
+            locks=[h.keep_password(x) for x in ('ab12','cd34')]
+            self.assertEqual([h.read_password(k) for k in locks],['ab12','cd34'])
+        self.assertEqual(len(kept),2)
+        for k in locks:self.assertNotIn(b'ab12',k)
+    def test_password_not_kept_stops(self):
+        with self.keychain(wrong=True)[1],self.assertRaisesRegex(RuntimeError,'did not keep'):h.keep_password('ab12')
+    def test_password_is_not_on_the_command_line(self):
+        seen=[]
+        def run(args,**k):
+            seen.append(args)
+            class R:returncode=1;stdout='';stderr=''
+            return R()
+        with patch.multiple(h,WINDOWS=False,MAC=True),patch.object(h.subprocess,'run',run),self.assertRaisesRegex(RuntimeError,'Keychain'):h.keep_password('ab12')
+        self.assertNotIn('ab12',' '.join(map(str,seen[0])))
+    def test_other_systems_do_not_sign(self):
+        with patch.multiple(h,WINDOWS=False,MAC=False),self.assertRaisesRegex(RuntimeError,'only available'):h.keep_password('ab12')
+    def test_runtime_of_another_system(self):
+        import ndk_runtime as n
+        llvm=Path(self.id());lib=b'x'*888+bytes.fromhex('040000001400000003000000474e5500')
+        good=lib+bytes.fromhex(n.BUILD_ID)+b'c'*(1292440-924);other=lib+b'o'*20+b'c'*(1292440-924)
+        sha=lambda d:s.digest(d)
+        with patch.object(h,'WINDOWS',False),patch.multiple(n,RUNTIME=sha(good),CODE=sha(good[:904]+good[924:])),patch.object(Path,'is_file',lambda p:True):
+            with patch.object(n.subprocess,'check_output',lambda a:other):self.assertEqual(n.derive(llvm),good)
+            for bad in (other[:-1]+b'd',other+b'c'):
+                with patch.object(n.subprocess,'check_output',lambda a:bad),self.assertRaises(RuntimeError):n.derive(llvm)
 
 if __name__=='__main__':unittest.main()
