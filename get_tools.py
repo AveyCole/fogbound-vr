@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import shutil
 import stat
 import struct
@@ -42,9 +43,9 @@ SIGNER_NOTICE = '2df581726e404bf9f5385107b650f6bf7800945348745ea54b7970d98e816b8
 # lib/modules of the two Java runtimes in the download: checksum, and checksum of what is inside.
 MODULES = {
     'java-arm64': ('96a4af6185ae99ec7c0294f03d6e780b408ddd52158f94ebd8fa14025001392a',
-                   'e16686e7ff83c7ab1bfabb06051535e6ffa0e2604f974318ff51e3c9aa9b97b5'),
+                   '7986c201fda9a075648d01c2654c92e24b7a05c6600b32052ea8134deff2b4d0'),
     'java-x86_64': ('a0ea368d0521103ae96f7f9acf318ff7273e73cba3f7fcc3230c4b93a0f12477',
-                   'f672d3ed7e972d0908bdc783963abdedb8db4d298fb076e6f26f17d058a3d855'),
+                   '0e72f23f9cff9123e1d33bbb771e44137a232236d8c76c9c623847b344bceae0'),
 }
 
 
@@ -192,11 +193,13 @@ def contents(d):
 
 
 def total(files):
-    return hashlib.sha256(''.join('%s %s\n' % i for i in sorted(files.items())).encode()).hexdigest()
+    """One checksum for all files. For the few that jlink writes itself, a little differently on each system, only the names count."""
+    own = re.compile(r'/java[.]base/java/lang/invoke/(BoundMethodHandle[$]Species_(?!L[.])[A-Z]+|(Delegating|Direct)MethodHandle[$]Holder|(Invokers|LambdaForm)[$]Holder)[.]class')
+    return hashlib.sha256(''.join('%s %s\n' % (n, 'made by jlink' if own.fullmatch(n) else v) for n, v in sorted(files.items())).encode()).hexdigest()
 
 
 def compare(archive, known):
-    """Are these the tools in the download? Every file must be the same, but a Mac may compress lib/modules differently."""
+    """Are these the tools in the download? Every file must be the same, but jlink on a Mac may pack lib/modules differently."""
     with zipfile.ZipFile(archive) as z:
         files = json.loads(z.read('list.json'))
         for name, (checksum, inside) in MODULES.items():
