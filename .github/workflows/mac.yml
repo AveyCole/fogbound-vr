@@ -83,7 +83,16 @@ jobs:
       - name: Gather the tools from the official files
         run: |
           python3 get_tools.py mac "$RUNNER_TEMP/cache" "$RUNNER_TEMP/made" > made.txt; tail -3 made.txt
-          git diff --exit-code tools.json && echo 'The same tools as in the download'
+          # What went in, so that any difference from the download can be found.
+          python3 - "$RUNNER_TEMP/made/tools.zip" <<'PY'
+          import hashlib, json, sys, zipfile
+          files = json.loads(zipfile.ZipFile(sys.argv[1]).read('list.json'))
+          llvm = sorted((n, v) for n, v in files.items() if n.startswith('llvm/'))
+          print(len(llvm), 'compiler files', hashlib.sha256(json.dumps(llvm).encode()).hexdigest()[:16])
+          for n, (sha, run) in sorted(files.items()):
+              if not n.startswith('llvm/'):
+                  print(sha[:16], int(run), n)
+          PY
       - name: The launcher, on a Mac with no Python or Android tools
         run: |
           app="$RUNNER_TEMP/a new folder/Fogbound Builder for Mac"; mkdir -p "$app" "$RUNNER_TEMP/new user"
@@ -114,3 +123,5 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" | tail -2
           python3 make_shell.py "$RUNNER_TEMP/work/source/pack" "$ANDROID_HOME" "${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-$JAVA_HOME}}" "$RUNNER_TEMP/shell"
+      - name: The tools are the same as in the download
+        run: git diff --exit-code tools.json
