@@ -52,7 +52,7 @@ static class Worker {
                 }
             } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
         }
-        throw new FileNotFoundException("Python 3.10 or newer is required. Install Python and reopen the builder.");
+        throw new FileNotFoundException("The runtime folder is missing. Extract the full builder folder and try again.");
     }
     public static int Run(string bin,string output,bool usb,Action<string> report) {
         if(!File.Exists(Path.Combine(Home,"engine.py")))throw new FileNotFoundException("Missing engine.py. Extract the full builder folder and try again.");

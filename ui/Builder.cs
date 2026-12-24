@@ -9,7 +9,7 @@ using System.Threading;
 using System.Reflection;
 [assembly:AssemblyTitle("Fogbound Builder")]
 [assembly:AssemblyProduct("Fogbound Builder")]
-[assembly:AssemblyVersion("0.6.0.0")]
+[assembly:AssemblyVersion("0.7.0.0")]
 
 sealed class Builder : Form {
     const int W=728, H=540;
@@ -77,7 +77,7 @@ sealed class Builder : Form {
         usb=Add(new CheckBox{Text="  Install on Quest via USB",Font=Face(16,true),ForeColor=ink,Cursor=Cursors.Hand},32,339,420,30);
         usb.CheckedChanged+=(s,e)=>{if(!busy)ResetStatus();};
         Caption("Copies the disc into a separate app. Leaves it closed and your saves untouched.",55,370,646,23,14,false,muted);
-        Caption("The first build downloads public source code from GitHub, about 67 MB. Your disc is never uploaded.",55,391,630,23,14,false,muted);
+        Caption("Nothing else to install. The first build downloads 67 MB. Your disc is never uploaded.",55,391,630,23,14,false,muted);
         status=Caption("",32,447,430,25,15,true,ink);
         bar=Add(new Panel{BackColor=accent,Visible=false},0,431,1,3);
         Link("Build log",32,477,98).LinkClicked+=(s,e)=>ShowLog();
