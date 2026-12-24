@@ -102,7 +102,7 @@ The public port states that it grants no licence for the decompiled game code it
   <em>Cheddar Butt</em>
 </p>
 
-It's free as always but if you love what I've done and want to buy me a coffee or support continued development, it is always immensely appreciated and you can do so at the following links:
+It's free as always but if you love what I've done here or in even in an otherwise totally unrelated capacity and you want to buy me a coffee or support continued development, it is always immensely appreciated and you can do so at the following links:
 
 <p align="center">
   <a href="https://ko-fi.com/aveycole">Support on Ko-fi</a> | <a href="https://buymeacoffee.com/aveycole">Buy Me a Coffee</a>
