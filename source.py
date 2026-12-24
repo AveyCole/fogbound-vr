@@ -6,7 +6,7 @@ the lines this project adds. Every result is checked against a fixed SHA-256 bef
 """
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import urllib.request
 import zipfile
 
@@ -105,12 +105,20 @@ def combine(base, steps):
     return b''.join(out)
 
 
+# Names Windows keeps for devices, whatever follows the first dot. (Python 3.15 no longer has its own list.)
+DEVICES = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} | {a + b for a in ('COM', 'LPT') for b in '0123456789\u00b9\u00b2\u00b3'}
+
+
+def reserved(part):
+    return part.split('.')[0].rstrip(' ').upper() in DEVICES
+
+
 def safe(names):
     seen = set()
     for name in names:
         parts = name.split('/')
         require(name.casefold() not in seen and not any(c in name for c in '\\:*?"<>|') and
-                all(p and not p.endswith((' ', '.')) and not PureWindowsPath(p).is_reserved()
+                all(p and not p.endswith((' ', '.')) and not reserved(p)
                     and all(ord(c) >= 32 for c in p) for p in parts), 'Unsafe path in the source package.')
         seen.add(name.casefold())
 
