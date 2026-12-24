@@ -1,0 +1,36 @@
+# Checks the Mac version on one of GitHub's own Macs. Started by hand, or when compare.sha256 changes on the mac branch. It has no game disc and no signing key:
+# compare.py puts zeros where disc data would go, and only a checksum of the result is kept.
+name: Mac check
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+    paths: [compare.sha256]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Android tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "build-tools;36.0.0" "platforms;android-36" | tail -3
+          sw_vers; uname -m; python3 --version
+      - name: Safety checks
+        run: python3 test_builder.py && python3 test_maps.py
+      - name: Keychain, with a throwaway value
+        run: |
+          python3 - <<'PY'
+          import host, secrets, subprocess
+          value = secrets.token_hex(30)
+          lock = host.keep_password(value)
+          assert host.read_password(lock) == value
+          subprocess.run(['/usr/bin/security', 'delete-generic-password', '-a', lock.decode(), '-s', host.SERVICE], check=True, capture_output=True)
+          print('Keychain works')
+          PY
+      - name: Compile and compare
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-$JAVA_HOME_21_arm64}"
+          python3 compare.py "$RUNNER_TEMP/work" "$(cat compare.sha256)"
