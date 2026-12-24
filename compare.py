@@ -16,7 +16,7 @@ import native
 import ndk_runtime
 import source as sources
 
-ZEROS = {'cab/mesh.bin': 1306368, 'cab/pages.bin': 15204352}
+ZEROS = {'cab/mesh.bin': 1306368, 'cab/pages.bin': 15204352, 'cab/girl95.bin': 712984}
 
 
 def stand_ins(source):
@@ -39,7 +39,7 @@ def fingerprint(library):
 def main(work, expected=None):
     start = time.monotonic()
     here = Path(__file__).resolve().parent
-    sdk, jdk, bt, llvm = engine.tools()
+    llvm = engine.tools().llvm
     work = Path(work).resolve()
     work.mkdir(parents=True)
     archives = sources.fetch(work / 'public-source', print, host.opener())
@@ -55,8 +55,7 @@ def main(work, expected=None):
         engine.require(got == expected, 'This computer compiles something different from the tested one.')
         print('SAME AS THE TESTED COMPUTER')
     shutil.copyfile(here / 'android.py', source / 'pack/android.py')
-    print(engine.call([sys.executable, '-B', source / 'pack/android.py', '--work', work / 'apk', '--native', library,
-                       '--sdk', sdk, '--jdk', jdk]))
+    print(engine.call([sys.executable, '-B', source / 'pack/android.py', '--work', work / 'apk', '--native', library]))
     print('PACKAGING WORKS. Nothing was signed.')
     return library
 

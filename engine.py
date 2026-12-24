@@ -1,7 +1,7 @@
 """Build Fogbound from the player's own disc, the public source and this project's files."""
 import argparse, hashlib, os, secrets, shutil, subprocess, sys, tempfile, time, json, zipfile
 from pathlib import Path
-import host,native,scene,source as sources
+import host,native,scene,source as sources,toolbox
 HERE=Path(__file__).resolve().parent
 LOCAL=host.LOCAL
 APP='com.aveycole.fogboundlocal'
@@ -20,7 +20,7 @@ def call(args,env=None):
     result=subprocess.run(args,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace',**host.QUIET)
     if result.returncode:raise RuntimeError((result.stderr or result.stdout or 'Tool error')[-1500:])
     return result.stdout
-def sign(jdk,bt,apk,output):
+def sign(tools,apk,output):
     # Dedicated random local signing key, with the password protected for this user.
     store=LOCAL/'signing'
     ks=store/'local.p12'
@@ -30,15 +30,16 @@ def sign(jdk,bt,apk,output):
         new=Path(tempfile.mkdtemp(prefix='identity-',dir=LOCAL))
         secret=secrets.token_hex(30)
         env['FOG_LOCAL_PASS']=secret
-        call([jdk/('bin/keytool'+host.EXE),'-genkeypair','-storetype','PKCS12','-keystore',new/ks.name,'-alias','local','-keyalg','RSA','-keysize','3072','-validity','12000','-dname','CN=Fogbound Local','-storepass:env','FOG_LOCAL_PASS','-noprompt'],env)
+        call([tools.keytool,'-genkeypair','-storetype','PKCS12','-keystore',new/ks.name,'-alias','local','-keyalg','RSA','-keysize','3072','-validity','12000','-dname','CN=Fogbound Local','-storepass:env','FOG_LOCAL_PASS','-noprompt'],env)
         (new/lock.name).write_bytes(host.keep_password(secret))
         new.rename(store)
     require(ks.exists() and lock.exists(),'Incomplete signing identity. Restore your local key folder before rebuilding.')
     env['FOG_LOCAL_PASS']=host.read_password(lock.read_bytes())
-    jar=[jdk/('bin/java'+host.EXE),'-jar',bt/'lib/apksigner.jar']
+    jar=[tools.java,'-jar',tools.apksigner]
     call(jar+['sign','--ks',ks,'--ks-key-alias','local','--ks-pass','env:FOG_LOCAL_PASS','--v4-signing-enabled','false','--out',output,apk],env)
     report=call(jar+['verify','--verbose','--print-certs',output])
-    call([bt/('zipalign'+host.EXE),'-c','-P','16','4',output])
+    import android
+    require(android.aligned(output),'The signed app is not aligned.')
     return next(x.split(': ',1)[1] for x in report.splitlines() if 'certificate SHA-256 digest:' in x)
 def install(adb,apk,disc):
     def usb(*args):return call([adb,'-d',*args]).strip()
@@ -71,17 +72,13 @@ def install(adb,apk,disc):
 def settings():
     file=HERE/'local.json'
     return json.loads(file.read_text(encoding='utf-8-sig')) if file.is_file() else {}
+def work_folder():
+    # Work files, tools and downloads can go on another drive. The signing key always stays in LOCAL.
+    home=Path(settings().get('work') or LOCAL)
+    require(home.is_absolute(),'The work folder in local.json must be a full path.')
+    return home
 def tools():
-    cfg=settings()
-    sdk=Path(cfg.get('sdk') or os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or host.sdk_folder())
-    studio=host.studio_java()
-    jdk=Path(cfg.get('jdk') or (studio if studio.is_dir() else os.getenv('JAVA_HOME') or HERE/'jdk'))
-    bt=sdk/'build-tools/36.0.0'
-    llvm=sdk/'ndk/27.2.12479018/toolchains/llvm/prebuilt'/host.NDK_HOST/'bin'
-    x=host.EXE
-    for f in [jdk/('bin/keytool'+x),jdk/('bin/javac'+x),jdk/('bin/java'+x),sdk/'platforms/android-36/android.jar',llvm/('clang'+x),llvm/('llvm-objcopy'+x),bt/'lib/apksigner.jar',bt/('zipalign'+x),bt/('aapt2'+x)]:
-        require(f.is_file(),'Missing build tool: '+str(f)+'  See "Before you start" in README.md.')
-    return sdk,jdk,bt,llvm
+    return toolbox.find(settings(),work_folder(),lambda text:progress(2,text))
 def build(disc,output,usb,check=False,unsigned=False,opener=None):
     progress(1,'Verifying the original US disc')
     require(disc.is_file() and disc.suffix.lower()=='.bin' and disc.stat().st_size==SIZE and sha(disc)==SHA,'Please select the unmodified US PlayStation BIN for SLUS-00707.')
@@ -93,11 +90,8 @@ def build(disc,output,usb,check=False,unsigned=False,opener=None):
     config=json.loads((HERE/'reference.json').read_text(encoding='utf-8-sig'))
     name=config['version']
     require(name.isascii() and name.replace('-','').replace('_','').isalnum(),'Invalid version.')
-    sdk,jdk,bt,llvm=tools()
-    require(not usb or (sdk/('platform-tools/adb'+host.EXE)).is_file(),'Installing by USB needs Android SDK Platform-Tools. See "Before you start" in README.md.')
-    # Work files and downloads can go on another drive. The signing key always stays in LOCAL.
-    home=Path(settings().get('work') or LOCAL)
-    require(home.is_absolute(),'The work folder in local.json must be a full path.')
+    home=work_folder()
+    kit=tools()
     for folder in (output,home,LOCAL):folder.mkdir(exist_ok=True,parents=True)
     os.environ['TEMP']=os.environ['TMP']=os.environ['TMPDIR']=str(home)
     require(shutil.disk_usage(home).free>2000*1024**2 and shutil.disk_usage(output).free>128*1024**2,'Not enough free space. The build needs about 2 GB.')
@@ -109,19 +103,21 @@ def build(disc,output,usb,check=False,unsigned=False,opener=None):
         progress(5,'Combining the public source with Fogbound')
         sources.assemble(HERE/'fogbound-source.zip',config['package'],archives,source)
         import ndk_runtime
-        ndk_runtime.materialize(source,llvm)
+        ndk_runtime.materialize(source,kit.llvm)
         progress(8,'Reconstructing scene geometry and textures from disc')
         scene.generate(disc,source)
         import disc_maps
         progress(9,'Rebuilding 43 map tables from the disc')
         disc_maps.generate(disc,source)
-        so=native.run(source,work/'objects',llvm,progress)
+        import girl
+        girl.generate(disc,source)
+        so=native.run(source,work/'objects',kit.llvm,progress)
         progress(73,'Comparing all native bytes except the linker ID')
         data=so.read_bytes()
         require(data[0x340:0x350]==bytes.fromhex('040000001400000003000000474e5500') and hashlib.sha256(data[:0x350]+bytes(20)+data[0x364:]).hexdigest()==config['native'],'Native reference mismatch. No signing or installation performed.')
         progress(78,'Assembling the isolated Android application')
         shutil.copyfile(HERE/'android.py',source/'pack/android.py')
-        print(call([sys.executable,'-B',source/'pack/android.py','--work',work/'apk','--native',so,'--sdk',sdk,'--jdk',jdk]))
+        print(call([sys.executable,'-B',source/'pack/android.py','--work',work/'apk','--native',so]))
         if unsigned:
             stamp=output/('Fogbound-XR-'+name+'-UNSIGNED-'+time.strftime('%Y%m%d-%H%M%S')+'.apk')
             with stamp.open('xb') as dst,(work/'apk/unsigned.apk').open('rb') as src:shutil.copyfileobj(src,dst)
@@ -130,17 +126,17 @@ def build(disc,output,usb,check=False,unsigned=False,opener=None):
             return
         progress(86,'Signing with your private local identity')
         temp=work/'result.apk'
-        cert=sign(jdk,bt,work/'apk/unsigned.apk',temp)
+        cert=sign(kit,work/'apk/unsigned.apk',temp)
         with zipfile.ZipFile(temp) as z:
             require(z.testzip() is None and z.read('lib/arm64-v8a/libmain.so')==data,'Final native verification failed.')
-        require(("package: name='"+APP+"'") in call([bt/('aapt2'+host.EXE),'dump','badging',temp]),'Wrong final package identity.')
+            require(z.read('AndroidManifest.xml')==(source/'pack/shell/AndroidManifest.xml').read_bytes(),'Wrong final package identity.')
         result=output/('Fogbound-XR-'+name+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(2)+'.apk')
         with result.open('xb') as dst,temp.open('rb') as src:shutil.copyfileobj(src,dst)
         require(sha(result)==sha(temp),'Output verification failed.')
         result.with_suffix('.json').write_text(json.dumps(dict(**config,apk_sha256=sha(result),disc_sha256=SHA,libmain_sha256=sha(so),signer_sha256=cert,application=APP,native_match_except_build_id=True),indent=2))
         progress(92,'APK verified')
         print('Saved '+str(result),flush=True)
-    if usb:install(sdk/('platform-tools/adb'+host.EXE),result,disc)
+    if usb:install(kit.adb,result,disc)
     progress(100,'Installed and closed' if usb else 'Signed APK ready')
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
