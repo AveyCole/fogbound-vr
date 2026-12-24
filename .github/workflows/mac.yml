@@ -1,0 +1,86 @@
+# Checks the builder on GitHub's own computers. Started by hand, or when this file or compare.sha256 changes on the
+# mac branch. There is no game disc and no signing key here: compare.py puts zeros where disc data would go, and
+# only a checksum of the result is kept.
+name: Checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+    paths: [compare.sha256, .github/workflows/mac.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.15']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Safety checks
+        run: |
+          python test_builder.py
+          if ($LASTEXITCODE) { exit 1 }
+          python test_maps.py
+      - name: Protected password, with a throwaway value
+        run: |
+          python -c "import host,secrets; v=secrets.token_hex(30); assert host.read_password(host.keep_password(v))==v; print('Works')"
+      - name: Windows program
+        run: |
+          ui/build.ps1 -Destination "$env:RUNNER_TEMP/Fogbound Builder" -Scratch "$env:RUNNER_TEMP/scratch"
+          cd "$env:RUNNER_TEMP/Fogbound Builder"
+          python -c "import engine; print('All parts present')"
+  mac:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Safety checks
+        run: |
+          sw_vers; uname -m; python3 --version
+          python3 test_builder.py && python3 test_maps.py
+      - name: Keychain, with a throwaway value
+        run: |
+          python3 - <<'PY'
+          import host, secrets, subprocess
+          value = secrets.token_hex(30)
+          lock = host.keep_password(value)
+          assert host.read_password(lock) == value
+          subprocess.run(['/usr/bin/security', 'delete-generic-password', '-a', lock.decode(), '-s', host.SERVICE], check=True, capture_output=True)
+          print('Keychain works')
+          PY
+      - name: Dialogs are valid
+        run: |
+          python3 - <<'PY'
+          import mac, os, subprocess
+          answers = ['/a disc.bin', '/tmp/', 'Build APK']
+          def ask(script):
+              subprocess.run(['/usr/bin/osacompile', '-o', os.environ['RUNNER_TEMP'] + '/dialog.scpt', '-e', script], check=True)
+              return answers.pop(0)
+          mac.ask = ask
+          mac.engine.tools = lambda: None
+          mac.engine.build = lambda *a: print('would build', a)
+          mac.subprocess = type('Quiet', (), dict(Popen=lambda *a, **k: None, run=lambda *a, **k: None))
+          assert not mac.main() and not answers
+          PY
+      - name: Launcher, before the Android tools are there
+        run: |
+          copy="$RUNNER_TEMP/a folder/Fogbound Builder"; mkdir -p "$copy"; cp -R . "$copy"; cd /
+          out="$(env -u ANDROID_HOME -u ANDROID_SDK_ROOT HOME="$RUNNER_TEMP/a folder" bash "$copy/Fogbound Builder.command" 2>&1)" && exit 1
+          echo "$out"; echo "$out" | grep -q 'Missing build tool'
+      - name: Android tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "build-tools;36.0.0" "platforms;android-36" | tail -3
+      - name: Compile and compare
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-${JAVA_HOME_21_arm64:-$JAVA_HOME_21_X64}}}"
+          python3 compare.py "$RUNNER_TEMP/work" "$(cat compare.sha256)"
