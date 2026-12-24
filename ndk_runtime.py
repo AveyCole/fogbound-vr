@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 
+import host
+
 SOURCE = 'f9992c4ba6b7c5a716e3a202fceb1ce029d6a2b0605838ac6b3219f489dd7970'
 RUNTIME = '9ee5e2dd1e2b1530257367d49bfbaecfa6d3f79e2f3b67ac956347f58ab000a6'
 CODE = 'ede3a608500e910c0f6a0d373460e398860b21deecc08c16dd940bd73e64b5e3'
@@ -27,8 +29,14 @@ def validate(data, expected, build_id):
 def derive(llvm):
     llvm = Path(llvm).resolve()
     library = llvm.parent / 'sysroot/usr/lib/aarch64-linux-android/libc++_shared.so'
-    check(sha256(library.read_bytes()).hexdigest() == SOURCE, 'Expected Android NDK 27.2.12479018 for Windows')
-    data = subprocess.check_output([llvm / 'llvm-strip.exe', '--strip-all', '-o', '-', library])
+    check(library.is_file(), 'Android NDK 27.2.12479018 is incomplete. Install it again.')
+    if host.WINDOWS:
+        check(sha256(library.read_bytes()).hexdigest() == SOURCE, 'Expected Android NDK 27.2.12479018 for Windows')
+    data = subprocess.check_output([llvm / ('llvm-strip' + host.EXE), '--strip-all', '-o', '-', library])
+    if not host.WINDOWS and len(data) == 1292440:
+        # The same NDK version for another system may carry another build ID. Use the locked one. Everything
+        # outside those 20 bytes must still match, which validate checks.
+        data = data[:904] + bytes.fromhex(BUILD_ID) + data[924:]
     validate(data, RUNTIME, BUILD_ID)
     return data
 

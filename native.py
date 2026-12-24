@@ -1,5 +1,6 @@
 """Run the locked native compile graph without CMake caches or prior object code."""
 import concurrent.futures as pool, json, os, subprocess, sys, time
+import host
 from pathlib import Path
 def run(source,dest,llvm,progress,incremental=False):
     source=source.resolve()
@@ -8,7 +9,7 @@ def run(source,dest,llvm,progress,incremental=False):
     plan=json.loads((source/'plan.json').read_text())
     os.environ['SOURCE_DATE_EPOCH']=str(plan['epoch'])
     def tool(name):
-        return str(llvm/(name+'.exe'))
+        return str(llvm/(name+host.EXE))
     def expand(x):
         return x.replace('@llvm',llvm.parent.as_posix())
     def call(cmd):
@@ -26,7 +27,7 @@ def run(source,dest,llvm,progress,incremental=False):
             return
         exe=tool('clang++'  if f.endswith('.cpp') else 'clang')
         call([exe,*map(expand,plan['options'][i]),'-Wno-unknown-warning-option','-MMD','-MF',str(output.parent/'in.d'),'-o',str(output),'-c',f])
-    cnt=min(8,max(1,(os.cpu_count() or 4)-2))
+    cnt=min(8,max(2,(os.cpu_count() or 4)-2))
     with pool.ThreadPoolExecutor(cnt) as workers:
         futures=[workers.submit(compile_one,i) for i in range(len(jobs))]
         errors=[]
@@ -60,7 +61,8 @@ def run(source,dest,llvm,progress,incremental=False):
         return expand(a)
     progress(69,'Linking the native ARM64 library')
     call([tool('clang++'),rsp('link',map(link_arg,plan['link']))])
-    call([tool('llvm-strip'),'--strip-unneeded',str(output),'-o',str(dest/'libmain.so')])
+    # The compiler's name goes too: it differs between Windows and macOS, though the code it makes does not.
+    call([tool('llvm-strip'),'--strip-unneeded','--remove-section=.comment',str(output),'-o',str(dest/'libmain.so')])
     return dest/'libmain.so'
 if __name__=='__main__':
     run(*map(Path,sys.argv[1:4]),lambda n,x: print(n,x,flush=True),True)
