@@ -19,9 +19,47 @@ You need:
 - Windows 10 or 11 (64-bit), or a Mac.
 - About 3 GB of free space.
 - Your own unmodified raw image of the US disc, SLUS-00707, as a `.bin` file of 616,494,480 bytes.
-- To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this computer.
+- To install by USB: a Quest with developer mode turned on, connected by cable, with USB debugging allowed for this computer. On Windows you also need [Meta's USB driver](https://developers.meta.com/vr/downloads/package/oculus-adb-drivers/).
 
-**There is nothing else to install.** The compiler and the other tools come with the download. They stay in the builder's own folders and do not change anything else on your computer.
+The step-by-step guide below shows how to do all of this.
+
+**You do not need to install Python, Java or Android Studio.** The compiler and the other tools come with the download. They stay in the builder's own folders and do not change anything else on your computer.
+
+## Step by step: from developer mode to playing
+
+### Turn on developer mode (one time)
+
+1. Sign in with the Meta account you use on your headset and [create a developer organization](https://developers.meta.com/vr/manage/organizations/create/). It is free, and any name works. You must be 18 or older.
+2. [Verify your account](https://developers.meta.com/vr/manage/verify/) with a phone number or payment card.
+3. In the **Meta Horizon** app on your phone, tap the headset icon, then your headset, then **Headset Settings > Developer Mode**, and switch it on. Meta's own steps are [here](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup/).
+4. **Windows only:** download [Meta's USB driver](https://developers.meta.com/vr/downloads/package/oculus-adb-drivers/) and unzip it. Right-click `android_winusb.inf` and choose **Install**.
+
+### Connect the headset
+
+5. Plug the Quest into your computer with a USB-C cable that carries data, and put it on. When it asks to allow USB debugging, choose **Always allow from this computer**.
+
+### Get the builder
+
+6. Download the newest zip ending in **Windows** or **Mac** from [Releases](https://github.com/AveyCole/fogbound-vr/releases/latest), then extract the whole folder.
+
+### Build and install
+
+7. Open the builder:
+   - **Windows:** open **Fogbound Builder.exe**. If Windows warns about an unknown publisher, choose **More info > Run anyway**.
+   - **Mac:** open **Terminal** and type `bash` and a space. Drag **Fogbound Builder.command** into the window and press Return.
+8. Choose your `.bin` file and a folder for the finished app.
+9. Start the build:
+   - **Windows:** tick **Install on Quest via USB**, then press **Build and install**.
+   - **Mac:** choose **Build and install**.
+10. Keep the window open and the headset plugged in until it says it is installed. This can take over half an hour.
+
+### Play
+
+11. On the headset, open your app library, set the filter to **Unknown Sources**, and open **Fogbound XR Local**. The filter may look a little different on your headset.
+
+**Updating later:** use the same computer and do not uninstall the old version, because that deletes your saves.
+
+**Stuck?** [Report a problem here](https://github.com/AveyCole/fogbound-vr/issues).
 
 ## Build on Windows
 
