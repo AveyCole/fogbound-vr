@@ -2,6 +2,8 @@
 
 [Support on Ko-fi](https://ko-fi.com/aveycole) | [Buy Me a Coffee](https://buymeacoffee.com/aveycole)
 
+**Step-by-step guide in other languages:** [Español](https://github.com/AveyCole/fogbound-vr/blob/main/guides/es.md) | [Português](https://github.com/AveyCole/fogbound-vr/blob/main/guides/pt-BR.md) | [Français](https://github.com/AveyCole/fogbound-vr/blob/main/guides/fr.md) | [Deutsch](https://github.com/AveyCole/fogbound-vr/blob/main/guides/de.md) | [Italiano](https://github.com/AveyCole/fogbound-vr/blob/main/guides/it.md) | [Polski](https://github.com/AveyCole/fogbound-vr/blob/main/guides/pl.md) | [Русский](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ru.md) | [日本語](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ja.md) | [한국어](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ko.md) | [简体中文](https://github.com/AveyCole/fogbound-vr/blob/main/guides/zh-CN.md)
+
 Build a VR version of the 1999 PlayStation game for your own Meta Quest, from your own game disc.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Konami. **This download contains no game files, no game code and no finished app.** You need your own copy of the US release, as a `.bin` file.
@@ -26,6 +28,8 @@ The step-by-step guide below shows how to do all of this.
 **You do not need to install Python, Java or Android Studio.** The compiler and the other tools come with the download. They stay in the builder's own folders and do not change anything else on your computer.
 
 ## Step by step: from developer mode to playing
+
+This guide in other languages: [Español](https://github.com/AveyCole/fogbound-vr/blob/main/guides/es.md) | [Português](https://github.com/AveyCole/fogbound-vr/blob/main/guides/pt-BR.md) | [Français](https://github.com/AveyCole/fogbound-vr/blob/main/guides/fr.md) | [Deutsch](https://github.com/AveyCole/fogbound-vr/blob/main/guides/de.md) | [Italiano](https://github.com/AveyCole/fogbound-vr/blob/main/guides/it.md) | [Polski](https://github.com/AveyCole/fogbound-vr/blob/main/guides/pl.md) | [Русский](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ru.md) | [日本語](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ja.md) | [한국어](https://github.com/AveyCole/fogbound-vr/blob/main/guides/ko.md) | [简体中文](https://github.com/AveyCole/fogbound-vr/blob/main/guides/zh-CN.md)
 
 ### Turn on developer mode (one time)
 
