@@ -137,6 +137,8 @@ On Windows, in the builder's folder:
 
 The source code on GitHub does not hold the build tools. To use it without the download from **Releases**, install [Python](https://www.python.org/downloads/) 3.10 or newer and, with [Android Studio](https://developer.android.com/studio), **Android SDK Build-Tools 36.0.0**, **NDK (Side by side) 27.2.12479018** and **Android SDK Platform-Tools**. If they are not in the usual place, name them in `local.json` as `sdk` and `jdk`. `get_tools.py` and `make_tools.py` show how the tools in the download were gathered, unchanged, and `make_shell.py` rebuilds the app's small Java part and compares it with the ready file.
 
+To reproduce the bundled Android launcher byte for byte, use JDK 17, Android SDK Platform 36 and Build-Tools 36.0.0 with `make_shell.py`. The Windows and Mac downloads already include the compiled launcher.
+
 ## Licences
 
 The VR code and builder are free software under the GNU GPL, version 3 or later. See `LICENSE` and `NOTICES.md`.
