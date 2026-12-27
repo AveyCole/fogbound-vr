@@ -60,7 +60,11 @@ This guide in other languages: [Español](https://github.com/AveyCole/fogbound-v
 
 10. On the headset, open your app library, set the filter to **Unknown Sources**, and open **Fogbound XR Local**. The filter may look a little different on your headset.
 
-**Updating later:** use the same computer and do not uninstall the old version, because that deletes your saves.
+**If a file picker opens**, select your unmodified US `.bin` from Downloads. You can ignore the `.cue`. If you cancel, select **Choose US disc image** to try again or **Check again** after a transfer. If file selection is unavailable, close the app and use **Build and install** over USB.
+
+You don't need All Files Access or an ADB permission command. Keep your app and its data to protect your saves.
+
+**Updating from an earlier version?** Close Fogbound XR Local and use **Build and install** on the same computer. Version 100 fixes a black screen that could occur when following Cheryl at the beginning.
 
 **Windows does not find the headset?** Check the cable, and look inside the headset for the USB debugging question. If that does not help, try [Meta's USB driver](https://developers.meta.com/vr/downloads/package/oculus-adb-drivers/): unzip it, right-click `android_winusb.inf` and choose **Install**. The Windows 11 PC used for testing works without it.
 

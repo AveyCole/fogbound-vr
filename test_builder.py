@@ -106,7 +106,44 @@ class Package(unittest.TestCase):
                 # Decompiled folders may only appear as references to the public files.
                 # These three are ours; they sit there because game files include them.
                 if k.startswith(('g/src/','g/include/','p/')) and k not in ('g/src/bodyprog/sys/pc_ot_address.h','g/include/bodyprog/taken95.h','g/src/maps/characters/crash94.inc'):self.assertNotEqual(v['kind'],'own',k)
-            self.assertFalse([k for k in z.namelist() if k.lower().endswith(('.bin.iso','.apk','.p12','.dpapi','.jks')) or k.endswith('libmain.so')])
+            for name in z.namelist():
+                if name in ('files/cab/donor.bin','files/cab/shade.bin'):
+                    continue
+                self.assertFalse(name.lower().endswith(('.bin','.iso','.cue','.apk','.p12','.dpapi','.jks','.pass','libmain.so')),name)
+
+class QuestRelease(unittest.TestCase):
+    def setUp(self):
+        self.z=zipfile.ZipFile(Path(__file__).resolve().parent/'fogbound-source.zip')
+        self.addCleanup(self.z.close)
+
+    def test_distribution_identity_and_permissions(self):
+        import xml.etree.ElementTree as ET
+        root=ET.fromstring(self.z.read('files/pack/android/AndroidManifest.xml'))
+        android='{http://schemas.android.com/apk/res/android}'
+        self.assertEqual(root.get('package'),e.APP)
+        self.assertEqual(e.APP,'com.aveycole.fogboundlocal')
+        self.assertNotIn('android.permission.MANAGE_EXTERNAL_STORAGE',
+                         [node.get(android+'name') for node in root.findall('uses-permission')])
+        activities={a.get(android+'name'):a for a in root.findall('application/activity')}
+        self.assertEqual(activities['.MainActivity$Setup'].get(android+'exported'),'false')
+        self.assertEqual(activities[e.APP+'.MainActivity'].get(android+'exported'),'true')
+        dex=self.z.read('files/pack/shell/classes.dex')
+        self.assertIn(b'Lcom/aveycole/fogboundlocal/MainActivity$Setup;',dex)
+        self.assertNotIn(b'fogboundtest100',dex)
+
+    def test_no_controller_injection_or_test_app(self):
+        for name in self.z.namelist():
+            if name.endswith(('.inc','.c','.cpp','.java','.xml','.json')):
+                data=self.z.read(name)
+                for marker in (b'fogboundtest100',b'Smoke100',b'/control100'):
+                    self.assertFalse(marker in data,name)
+
+    def test_audio_follows_imported_disc(self):
+        for name in ('break57.inc','title78c.inc'):
+            key,=[k for k in self.z.namelist() if k.endswith('/'+name)]
+            code=self.z.read(key)
+            self.assertIn(b'PcPort_GetGameDiscPath()',code)
+            self.assertNotIn(b'/gamedata/Silent Hill (USA).bin',code)
 
 class Build(Temp):
     def test_wrong_disc(self):
